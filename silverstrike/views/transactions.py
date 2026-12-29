@@ -1,11 +1,28 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.http import HttpResponseRedirect
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views import generic
 
 from silverstrike.forms import DepositForm, TransactionFormSet, TransferForm, WithdrawForm
 from silverstrike.models import AccountType, Split, Transaction
+
+
+def get_simple_split(transaction):
+    """
+    Returns the positive split of a transaction that only moves one amount between two accounts.
+    Everything else can't be shown by the normal edit page, the result is None.
+    """
+    splits = list(transaction.splits.select_related('account', 'opposing_account', 'category'))
+    if len(splits) != 2:
+        return None
+    negative, positive = sorted(splits, key=lambda split: split.amount)
+    if (positive.amount > 0 and negative.amount == -positive.amount
+            and negative.account == positive.opposing_account
+            and negative.opposing_account == positive.account):
+        return positive
+    return None
 
 
 class TransactionDetailView(LoginRequiredMixin, generic.DetailView):
@@ -17,6 +34,7 @@ class TransactionDetailView(LoginRequiredMixin, generic.DetailView):
         context['menu'] = 'transactions'
         context['splits'] = self.object.splits.transfers_once().select_related(
             'account', 'opposing_account', 'category')
+        context['is_simple'] = get_simple_split(self.object) is not None
         return context
 
 
@@ -87,10 +105,20 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
     template_name = 'silverstrike/transaction_edit.html'
     model = Transaction
 
+    def get(self, request, *args, **kwargs):
+        return self._redirect_to_splits() or generic.edit.ProcessFormView.get(self, request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return self._redirect_to_splits() or generic.edit.ProcessFormView.post(self, request, *args, **kwargs)
+
+    def _redirect_to_splits(self):
+        self.object = self.get_object()
+        self.transaction = get_simple_split(self.object)
+        if self.transaction is None:
+            return redirect('split_update', pk=self.object.pk)
+
     def get_initial(self):
         initial = super().get_initial()
-        self.transaction = Split.objects.select_related('account', 'opposing_account', 'category').get(
-            transaction_id=self.kwargs.get('pk'), amount__gt=0)
         initial['src'] = self.transaction.opposing_account.pk
         initial['dst'] = self.transaction.account.pk
         if self.object.transaction_type == Transaction.WITHDRAW:

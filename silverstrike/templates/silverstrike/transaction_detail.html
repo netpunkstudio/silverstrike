@@ -36,7 +36,7 @@
 </table>
 </div>
 <div class="box-footer">
-  {% if not transaction.is_split and not transaction.is_system %}
+  {% if is_simple and not transaction.is_system %}
   <a href="{% url 'transaction_update' transaction.id %}" class="btn btn-warning">{% trans 'Edit' %}</a>
   {% endif %}
   {% if not transaction.is_system %}
