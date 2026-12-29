@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from silverstrike.models import Budget, Category
+from silverstrike.models.budget import BudgetQuerySet
 
 
 class FakeDate(date):
@@ -124,3 +125,23 @@ class BudgetSaveTests(TestCase):
                 self.assertEqual(self._budgets(), expected)
                 Budget.objects.all().delete()
                 Budget.objects.create(category=self.food, month=self.other, amount=20)
+
+    def test_budget_created_by_simultaneous_save(self):
+        data = self._load(self.other_url, Food='25', Rent='500')
+        get = BudgetQuerySet.get
+
+        def get_before_other_save(queryset, *args, **kwargs):
+            try:
+                return get(queryset, *args, **kwargs)
+            except Budget.DoesNotExist:
+                # the other request saves right after this one found nothing
+                Budget.objects.bulk_create([Budget(amount=1, **kwargs)])
+                raise
+        with mock.patch.object(BudgetQuerySet, 'get', get_before_other_save):
+            self.assertRedirects(self.client.post(self.other_url, data), self.other_url)
+        self.assertEqual(self._budgets(), [('Food', self.other, 25), ('Rent', self.other, 500)])
+
+    def test_saving_updates_last_modified(self):
+        budget = Budget.objects.create(category=self.food, month=self.other, amount=20)
+        self.client.post(self.other_url, self._load(self.other_url, Food='25'))
+        self.assertGreater(Budget.objects.get(pk=budget.pk).last_modified, budget.last_modified)

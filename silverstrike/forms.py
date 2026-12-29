@@ -63,12 +63,9 @@ class BudgetForm(forms.Form):
             models.Budget.objects.filter(id=budget_id).delete()
             return
         # the page may be outdated: a new budget may exist by now, an existing one may be gone
-        key = {'category_id': self.cleaned_data['category_id'], 'month': self.cleaned_data['month']}
-        budget = (models.Budget.objects.filter(id=budget_id).first()
-                  or models.Budget.objects.filter(**key).first()
-                  or models.Budget(**key))
-        budget.amount = amount
-        budget.save()
+        models.Budget.objects.update_or_create(
+            category_id=self.cleaned_data['category_id'], month=self.cleaned_data['month'],
+            defaults={'amount': amount})
 
 
 BudgetFormSet = forms.formset_factory(BudgetForm, extra=0)

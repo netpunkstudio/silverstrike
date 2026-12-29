@@ -16,3 +16,8 @@ class Budget(models.Model):
     last_modified = models.DateTimeField(auto_now=True)
 
     objects = BudgetQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['category', 'month'], name='unique_budget'),
+        ]
