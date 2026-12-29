@@ -1,4 +1,4 @@
-from rest_framework import views, viewsets
+from rest_framework import permissions, views, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -14,7 +14,7 @@ from silverstrike.rest.serializers import (AccountSerializer, CategorySerializer
 class AccountViewSet(viewsets.ModelViewSet):
     queryset = Account.objects.all()
     serializer_class = AccountSerializer
-    permission_classes = (ProtectSystemAccount,)
+    permission_classes = (permissions.IsAuthenticated, ProtectSystemAccount)
 
     @action(detail=True)
     def transactions(self, request, pk=None):

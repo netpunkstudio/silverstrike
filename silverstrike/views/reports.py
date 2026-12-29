@@ -1,3 +1,4 @@
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
 from django.db.models.functions.datetime import TruncMonth
 from django.views import generic
@@ -5,11 +6,11 @@ from django.views import generic
 from silverstrike.models import Split
 
 
-class ReportView(generic.TemplateView):
+class ReportView(LoginRequiredMixin, generic.TemplateView):
     template_name = 'silverstrike/reports.html'
 
 
-class IncomeExpenseReport(generic.TemplateView):
+class IncomeExpenseReport(LoginRequiredMixin, generic.TemplateView):
     template_name = 'silverstrike/income_expense_report.html'
 
     def get_context_data(self, **kwargs):

@@ -3,6 +3,7 @@ from datetime import date
 
 from dateutil.relativedelta import relativedelta
 
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Sum
@@ -110,6 +111,7 @@ class InactiveCategoriesView(LoginRequiredMixin, generic.ListView):
         return super(InactiveCategoriesView, self).get_queryset().filter(active=False)
 
 
+@login_required
 def assign_categories(request):
     # Without a total order the formset would run its own query, sorted by pk as well
     queryset = Split.objects.expense().filter(category=None).order_by('-date', 'title', 'pk')
