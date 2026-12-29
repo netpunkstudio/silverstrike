@@ -1,5 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db import transaction as db_transaction
 from django.utils.translation import gettext as _
 
 from silverstrike import importers, models
@@ -131,36 +132,49 @@ class TransferForm(TransactionForm):
     def clean(self):
         super().clean()
         self.instance.transaction_type = models.Transaction.TRANSFER
-        if self.cleaned_data['src'] == self.cleaned_data['dst']:
+        src = self.cleaned_data.get('src')
+        if src and src == self.cleaned_data.get('dst'):
             error = 'source and destination account have to be different'
             self.add_error('dst', error)
             self.add_error('src', error)
 
 
-class WithdrawForm(TransactionForm):
+class ForeignAccountTransactionForm(TransactionForm):
+    """
+    One of the accounts is entered by name, and created on saving if it doesn't exist.
+    Its field is not in Meta.fields, because the name can't be assigned to the instance.
+    """
+    foreign_account_field = None
+
+    @db_transaction.atomic
+    def save(self, commit=True):
+        account, _ = models.Account.objects.get_or_create(
+            name=self.cleaned_data[self.foreign_account_field],
+            account_type=models.AccountType.FOREIGN)
+        setattr(self.instance, self.foreign_account_field, account)
+        return super().save(commit)
+
+
+class WithdrawForm(ForeignAccountTransactionForm):
+    class Meta(TransactionForm.Meta):
+        fields = [name for name in TransactionForm.Meta.fields if name != 'dst']
+
+    foreign_account_field = 'dst'
     dst = forms.CharField(max_length=64, label=_('Debitor'),
                           widget=forms.TextInput(attrs={'autocomplete': 'off'}))
-
-    def clean_dst(self):
-        account, _ = models.Account.objects.get_or_create(
-            name=self.cleaned_data['dst'],
-            account_type=models.AccountType.FOREIGN)
-        return account
 
     def clean(self):
         super().clean()
         self.instance.transaction_type = models.Transaction.WITHDRAW
 
 
-class DepositForm(TransactionForm):
+class DepositForm(ForeignAccountTransactionForm):
+    class Meta(TransactionForm.Meta):
+        fields = [name for name in TransactionForm.Meta.fields if name != 'src']
+
+    foreign_account_field = 'src'
     src = forms.CharField(max_length=64, label=_('Creditor'),
                           widget=forms.TextInput(attrs={'autocomplete': 'off'}))
-
-    def clean_src(self):
-        account, _ = models.Account.objects.get_or_create(
-            name=self.cleaned_data['src'],
-            account_type=models.AccountType.FOREIGN)
-        return account
 
     def clean(self):
         super().clean()
@@ -181,8 +195,11 @@ class RecurringTransactionForm(forms.ModelForm):
 
     def clean(self):
         super(RecurringTransactionForm, self).clean()
-        src = self.cleaned_data['src']
-        dst = self.cleaned_data['dst']
+        src = self.cleaned_data.get('src')
+        dst = self.cleaned_data.get('dst')
+        if not src or not dst:
+            # they have their own errors
+            return
         if src.account_type == models.AccountType.PERSONAL:
             if dst.account_type == models.AccountType.PERSONAL:
                 self.transaction_type = models.Transaction.TRANSFER
@@ -235,7 +252,7 @@ class ReconcilationForm(forms.ModelForm):
 
     def clean(self):
         super().clean()
-        if self.cleaned_data['balance'] == models.Account.objects.get(pk=self.account).balance:
+        if self.cleaned_data.get('balance') == models.Account.objects.get(pk=self.account).balance:
             self.add_error('balance', 'You provided the same balance!')
 
 
