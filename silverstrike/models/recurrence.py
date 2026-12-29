@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 
 from dateutil.relativedelta import relativedelta
 
@@ -91,6 +91,10 @@ class RecurringTransaction(models.Model):
         Calculates the date to the next occurence and optionally saves it.
         It uses the usual_month_day if set for setting the correct day in a monthly recurrence
 
+        Only the date after weekend handling is stored. With a usual_month_day the original date can
+        be derived from it, so a shift into another month doesn't affect later dates. Without one the
+        original day is not known, and later dates are based on the shifted one.
+
         The new date is always later, or the last possible date if there is no later one.
         """
         delta = None
@@ -123,24 +127,47 @@ class RecurringTransaction(models.Model):
         return date
 
     def _get_next_date(self, start, delta):
-        day = start
+        if self.interval in [self.WEEKLY, self.DAILY]:
+            return start + delta
+        day = self._get_unshifted_date(start)
         while True:
-            day += delta
-            if self.interval in [self.WEEKLY, self.DAILY]:
-                return day
-            if self.usual_month_day > 0:
-                day = day.replace(day=min(self.usual_month_day, monthrange(day.year, day.month)[1]))
-            result = day
-            if day.weekday() > 4:
-                if self.weekend_handling == self.SKIP:
-                    continue
-                elif self.weekend_handling == self.NEXT_WEEKDAY:
-                    result += relativedelta(days=7 - day.weekday())
-                elif self.weekend_handling == self.PREVIOUS_WEEKDAY:
-                    result -= relativedelta(days=day.weekday() - 4)
+            day = self._set_usual_day(day + delta)
+            result = self._handle_weekend(day)
             # the previous weekday of the 1st may be the date in the previous month we started from
-            if result > start:
+            if result and result > start:
                 return result
+
+    def _set_usual_day(self, day):
+        if self.usual_month_day > 0:
+            return day.replace(day=min(self.usual_month_day, monthrange(day.year, day.month)[1]))
+        return day
+
+    def _handle_weekend(self, day):
+        """Returns the date to use instead of day, or None if it is skipped"""
+        if day.weekday() > 4:
+            if self.weekend_handling == self.SKIP:
+                return None
+            elif self.weekend_handling == self.NEXT_WEEKDAY:
+                return day + timedelta(days=7 - day.weekday())
+            elif self.weekend_handling == self.PREVIOUS_WEEKDAY:
+                return day - timedelta(days=day.weekday() - 4)
+        return day
+
+    def _get_unshifted_date(self, shifted):
+        """
+        Returns the occurrence that weekend handling moved to the given date. That is the date itself
+        if there is none, because it was not moved or doesn't match the usual_month_day.
+        """
+        if self.usual_month_day > 0 and self.weekend_handling in [self.NEXT_WEEKDAY, self.PREVIOUS_WEEKDAY]:
+            for offset in (-2, -1, 1, 2):
+                try:
+                    day = shifted + timedelta(days=offset)
+                    if day == self._set_usual_day(day) and self._handle_weekend(day) == shifted:
+                        return day
+                except OverflowError:
+                    # outside of the calendar
+                    continue
+        return shifted
 
     @property
     def is_disabled(self):
