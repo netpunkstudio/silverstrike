@@ -134,6 +134,17 @@ class AssignCategoryTests(TransactionFormTestCase):
         split.refresh_from_db()
         self.assertEqual(split.category, self.food)
 
+    def test_blank_row_keeps_a_category_assigned_meanwhile(self):
+        stale, other = self.create(), self.create()
+        rows = [transaction.splits.get(amount__lt=0) for transaction in (stale, other)]
+        stale.splits.update(category=self.rent)
+        self.client.post(reverse('category_assign'), {
+            'form-TOTAL_FORMS': 2, 'form-INITIAL_FORMS': 2,
+            'form-0-id': rows[0].pk, 'form-0-category': '',
+            'form-1-id': rows[1].pk, 'form-1-category': self.food.pk})
+        self.assertCategories(stale, self.rent, self.rent)
+        self.assertCategories(other, self.food, self.food)
+
     def test_one_more_query_per_changed_row(self):
         def count_updates(changed, unchanged):
             splits = [self.create().splits.get(amount__lt=0) for _ in range(changed + unchanged)]

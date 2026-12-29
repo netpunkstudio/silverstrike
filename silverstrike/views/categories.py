@@ -142,8 +142,10 @@ def assign_categories(request):
         formset = CategoryAssignFormset(request.POST, queryset=Split.objects.filter(pk__in=ids))
         if formset.is_valid():
             with transaction.atomic():
-                changed = [f.save() for f in formset if f.has_changed()]
-                _categorize_mirrored_splits([split for split in changed if split.category_id])
+                # The page lists uncategorized splits only. A blank row was left alone, and
+                # must not clear a category that was assigned since the page was loaded.
+                _categorize_mirrored_splits([
+                    f.save() for f in formset if f.has_changed() and f.cleaned_data['category']])
             return redirect('category_assign')
     else:
         formset = CategoryAssignFormset(queryset=queryset)
