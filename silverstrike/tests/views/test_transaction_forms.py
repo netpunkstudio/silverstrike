@@ -178,3 +178,39 @@ class RecurrenceCategoryTests(TransactionFormTestCase):
         RecurringTransaction.objects.update(category=None)
         self.submit_unchanged(self.url)
         self.assertCategories(Transaction.objects.get(), None, None)
+
+
+class ValueDateTests(TransactionFormTestCase):
+    def data(self, type, **kwargs):
+        return {
+            'title': 'title', 'amount': 10, 'date': '2020-01-01',
+            'src': 'shop' if type == 'deposit' else self.personal.pk,
+            'dst': {'withdraw': 'shop', 'deposit': self.personal.pk, 'transfer': self.savings.pk}[type],
+            **kwargs}
+
+    def assertDates(self, transaction, transaction_date, value_date):
+        transaction.refresh_from_db()
+        self.assertEqual(transaction.date, transaction_date)
+        self.assertEqual([split.date for split in transaction.splits.all()], [value_date] * 2)
+
+    def test_value_date(self):
+        for type in ('withdraw', 'deposit', 'transfer'):
+            with self.subTest(type=type):
+                self.client.post(reverse(type + '_new'), self.data(type, value_date='2020-01-03'))
+                transaction = Transaction.objects.latest('pk')
+                self.assertDates(transaction, date(2020, 1, 1), date(2020, 1, 3))
+                url = reverse('transaction_update', args=[transaction.pk])
+                self.assertContains(self.client.get(url), 'name="value_date" value="2020-01-03"')
+                self.submit_unchanged(url)
+                self.assertDates(transaction, date(2020, 1, 1), date(2020, 1, 3))
+                self.submit_unchanged(url, value_date='2020-01-05', amount=20)
+                self.assertDates(transaction, date(2020, 1, 1), date(2020, 1, 5))
+                self.assertEqual(sorted(split.amount for split in transaction.splits.all()), [-20, 20])
+                self.submit_unchanged(url, value_date='')
+                self.assertDates(transaction, date(2020, 1, 1), date(2020, 1, 1))
+
+    def test_blank_value_date(self):
+        for type in ('withdraw', 'deposit', 'transfer'):
+            with self.subTest(type=type):
+                self.client.post(reverse(type + '_new'), self.data(type))
+                self.assertDates(Transaction.objects.latest('pk'), date(2020, 1, 1), date(2020, 1, 1))

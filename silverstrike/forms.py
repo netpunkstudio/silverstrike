@@ -140,25 +140,6 @@ class TransactionForm(forms.ModelForm):
 
 
 class TransferForm(TransactionForm):
-    def save(self, commit=True):
-        transaction = super().save(commit)
-        src = transaction.src
-        dst = transaction.dst
-        amount = self.cleaned_data['amount']
-        models.Split.objects.update_or_create(
-            transaction=transaction, amount__lt=0,
-            defaults={'amount': -amount, 'account': src,
-                      'opposing_account': dst, 'date': transaction.date,
-                      'title': transaction.title,
-                      'category': self.cleaned_data['category']})
-        models.Split.objects.update_or_create(
-            transaction=transaction, amount__gt=0,
-            defaults={'amount': amount, 'account': dst,
-                      'opposing_account': src, 'date': transaction.date,
-                      'title': transaction.title,
-                      'category': self.cleaned_data['category']})
-        return transaction
-
     def clean(self):
         super().clean()
         self.instance.transaction_type = models.Transaction.TRANSFER
