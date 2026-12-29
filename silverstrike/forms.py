@@ -57,19 +57,18 @@ class BudgetForm(forms.Form):
     month = forms.DateField()
 
     def save(self):
-        if self.cleaned_data['budget_id'] == -1:
-            if self.cleaned_data['amount'] != 0:
-                # new budget
-                models.Budget.objects.create(
-                    category_id=self.cleaned_data['category_id'],
-                    month=self.cleaned_data['month'],
-                    amount=self.cleaned_data['amount'])
-        elif self.cleaned_data['amount'] != 0:
-            models.Budget.objects.update_or_create(id=self.cleaned_data['budget_id'], defaults={
-                'amount': self.cleaned_data['amount']
-            })
-        else:
-            models.Budget.objects.get(id=self.cleaned_data['budget_id']).delete()
+        budget_id = self.cleaned_data['budget_id']
+        amount = self.cleaned_data['amount']
+        if amount == 0:
+            models.Budget.objects.filter(id=budget_id).delete()
+            return
+        # the page may be outdated: a new budget may exist by now, an existing one may be gone
+        key = {'category_id': self.cleaned_data['category_id'], 'month': self.cleaned_data['month']}
+        budget = (models.Budget.objects.filter(id=budget_id).first()
+                  or models.Budget.objects.filter(**key).first()
+                  or models.Budget(**key))
+        budget.amount = amount
+        budget.save()
 
 
 BudgetFormSet = forms.formset_factory(BudgetForm, extra=0)

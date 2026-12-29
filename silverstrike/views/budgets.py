@@ -5,7 +5,8 @@ from dateutil.relativedelta import relativedelta
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
 from django.db.models import Sum
-from django.urls import reverse_lazy
+from django.urls import reverse
+from django.utils.dateparse import parse_date
 from django.views import generic
 
 from silverstrike.forms import BudgetFormSet
@@ -16,15 +17,27 @@ from silverstrike.models import Budget, Category, Split
 class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
     template_name = 'silverstrike/budget_index.html'
     context_object_name = 'formset'
-    success_url = reverse_lazy('budgets')
     form_class = BudgetFormSet
 
     def dispatch(self, request, *args, **kwargs):
         if 'month' in kwargs:
             self.month = date(kwargs.pop('year'), kwargs.pop('month'), 1)
         else:
-            self.month = date.today().replace(day=1)
+            self.month = self._posted_month() or date.today().replace(day=1)
         return super(BudgetIndex, self).dispatch(request, *args, **kwargs)
+
+    def _posted_month(self):
+        """The month the form was loaded for, the current month may have changed since"""
+        try:
+            month = parse_date(self.request.POST.get('form-0-month', ''))
+        except ValueError:
+            return None
+        return month and month.replace(day=1)
+
+    def get_success_url(self):
+        if 'month' not in self.kwargs and self.month == date.today().replace(day=1):
+            return reverse('budgets')
+        return reverse('budget_month', args=[self.month.year, self.month.month])
 
     def get_initial(self):
         # assigned categories
