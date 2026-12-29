@@ -59,3 +59,24 @@
 .money::-webkit-inner-spin-button {
   margin-right: -15px;
 }
+
+.main-header .navbar .theme-toggle {
+  display: block;
+  padding: 15px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  line-height: 20px;
+}
+
+.main-header .navbar .theme-toggle:hover,
+.main-header .navbar .theme-toggle:focus {
+  background: rgba(0, 0, 0, 0.1);
+  color: #f6f6f6;
+}
+
+/* show the theme a click leads to */
+[data-theme="dark"] .theme-toggle .fa-moon-o,
+html:not([data-theme="dark"]) .theme-toggle .fa-sun-o {
+  display: none;
+}

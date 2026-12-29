@@ -12,6 +12,7 @@
     <link rel="shortcut icon" type="image/x-icon" sizes="32x32" href="{% static 'silverstrike/img/favicon-32x32.png' %}" />
     <link rel="shortcut icon" type="image/x-icon" sizes="16x16" href="{% static 'silverstrike/img/favicon-16x16.png' %}" />
     <link rel="manifest" href="{% url 'manifest' %}">
+    {% include "_theme_init.html" %}
     {% block stylesheets %}
     {% endblock %}
     <link rel="stylesheet" href="{% static 'silverstrike/css/style.css' %}">
@@ -19,6 +20,7 @@
     <link rel="stylesheet" href="{% static 'vendor/css/font-awesome.min.css' %}">
     <link rel="stylesheet" href="{% static 'vendor/css/AdminLTE.min.css' %}">
     <link rel="stylesheet" href="{% static 'vendor/css/skin-blue-light.min.css' %}">
+    <link rel="stylesheet" href="{% static 'silverstrike/css/dark.css' %}" media="screen">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,600,700,300italic,400italic,600italic">
     <title>SilverStrike</title>
   </head>
@@ -38,6 +40,11 @@
 
           <div class="navbar-custom-menu">
             <ul class="nav navbar-nav">
+              <li>
+                <button type="button" class="theme-toggle" aria-pressed="false" aria-label="{% trans 'Dark mode' %}" title="{% trans 'Dark mode' %}">
+                  <i class="fa fa-moon-o fa-fw" aria-hidden="true"></i><i class="fa fa-sun-o fa-fw" aria-hidden="true"></i>
+                </button>
+              </li>
               <li class="dropdown">
               <a href="#" class="dropdown-toggle" data-toggle="dropdown">{% trans 'New' %}</a>
               <ul class="dropdown-menu">
@@ -181,6 +188,7 @@
     <script src="{% static 'silverstrike/js/jquery.min.js' %}"></script>
     <script src="{% static 'vendor/js/bootstrap.min.js' %}"></script>
     <script src="{% static 'vendor/js/adminlte.min.js' %}"></script>
+    <script src="{% static 'silverstrike/js/theme.js' %}"></script>
     {% block scripts %}
     {% endblock %}
     <script>

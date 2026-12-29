@@ -1,0 +1,11 @@
+{% comment %}Runs before the stylesheets so the page never paints in the wrong theme. js/theme.js takes over from here.{% endcomment %}
+<script>
+  (function () {
+    var theme = null;
+    try { theme = localStorage.getItem('silverstrike-theme'); } catch (e) {}
+    if (theme !== 'dark' && theme !== 'light') {
+      theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+  })();
+</script>
