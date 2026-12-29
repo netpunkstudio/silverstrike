@@ -4,6 +4,7 @@ from django.utils.html import format_html
 from django.utils.translation import gettext as _
 
 from silverstrike import models
+from silverstrike.forms import SplitInlineFormSet
 
 
 @admin.register(models.Category)
@@ -69,6 +70,7 @@ class AccountAdmin(admin.ModelAdmin):
 
 class SplitInline(admin.TabularInline):
     model = models.Split
+    formset = SplitInlineFormSet
     extra = 0
 
 

@@ -4,6 +4,7 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
 from django.db.models import Sum
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
@@ -110,15 +111,22 @@ class InactiveCategoriesView(LoginRequiredMixin, generic.ListView):
 
 
 def assign_categories(request):
-    queryset = Split.objects.expense().filter(category=None)
-    formset = CategoryAssignFormset(queryset=queryset)
+    # Without a total order the formset would run its own query, sorted by pk as well
+    queryset = Split.objects.expense().filter(category=None).order_by('-date', 'title', 'pk')
     if request.method == 'POST':
-        formset = CategoryAssignFormset(request.POST)
+        # Only load the submitted splits, by default the formset loads all existing ones.
+        # The formset reports invalid ids, but numbers that are too long would fail in the query.
+        ids = [value for key, value in request.POST.items()
+               if key.startswith('form-') and key.endswith('-id') and value.isdecimal() and len(value) < 19]
+        formset = CategoryAssignFormset(request.POST, queryset=Split.objects.filter(pk__in=ids))
         if formset.is_valid():
-            for f in formset:
-                if f.has_changed():
-                    f.save()
+            with transaction.atomic():
+                for f in formset:
+                    if f.has_changed():
+                        f.save()
             return redirect('category_assign')
+    else:
+        formset = CategoryAssignFormset(queryset=queryset)
     results = zip(queryset, formset.forms)
     return render(request, 'silverstrike/category_assign.html',
                   {'formset': formset, 'results': results})
@@ -157,7 +165,7 @@ class CategoryDetailView(LoginRequiredMixin, generic.DetailView):
         context['sum_two_months_ago'] = sum_two_months_ago
         context['sum_last_month'] = sum_last_month
         context['average'] = (sum_last_month + sum_two_months_ago) / 2
-        splits = splits.select_related('account', 'opposing_account')
+        splits = splits.select_related('account', 'opposing_account', 'transaction')
         spent_this_month = 0
         account_spending = defaultdict(int)
         destination_spending = defaultdict(int)

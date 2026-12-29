@@ -27,9 +27,11 @@ def get_accounts_balance(request, dstart, dend):
     except ValueError:
         return HttpResponseBadRequest(_('Invalid date format, expected yyyy-mm-dd'))
     dataset = []
-    for account in Account.objects.personal().active():
-        data = list(zip(*account.get_data_points(dstart, dend)))
-        dataset.append({'name': account.name, 'data': data[1]})
+    accounts = Account.objects.personal().active().values_list('id', 'name')
+    data_points = Account.data_points([pk for pk, name in accounts], dstart, dend)
+    for pk, name in accounts:
+        data = list(zip(*data_points[pk]))
+        dataset.append({'name': name, 'data': data[1]})
     if dataset:
         labels = [datetime.datetime.strftime(x, '%d %b %Y') for x in data[0]]
     else:
@@ -71,7 +73,8 @@ def _get_balances(request, dstart, dend, include_non_dashboard_accounts=False):
         account_objects = Split.objects.personal_dashboard()
     balance = account_objects.exclude_transfers().filter(date__lt=dstart).aggregate(
         models.Sum('amount'))['amount__sum'] or 0
-    splits = account_objects.exclude_transfers().date_range(dstart, dend).order_by('date')
+    splits = account_objects.exclude_transfers().date_range(dstart, dend).order_by(
+        'date').values_list('date', 'amount')
     data_points = []
     labels = []
     days = (dend - dstart).days
@@ -79,12 +82,12 @@ def _get_balances(request, dstart, dend, include_non_dashboard_accounts=False):
         step = days / 50 + 1
     else:
         step = 1
-    for split in splits:
-        while split.date > dstart:
+    for date, amount in splits:
+        while date > dstart:
             data_points.append(balance)
             labels.append(datetime.datetime.strftime(dstart, '%Y-%m-%d'))
             dstart += datetime.timedelta(days=step)
-        balance += split.amount
+        balance += amount
     data_points.append(balance)
     labels.append(datetime.datetime.strftime(dend, '%Y-%m-%d'))
     return JsonResponse({'labels': labels, 'data': data_points})

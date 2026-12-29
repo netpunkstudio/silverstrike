@@ -29,6 +29,9 @@ class Transaction(models.Model):
 
     class Meta:
         ordering = ['-date', 'title']
+        indexes = [
+            models.Index(fields=['-date', 'title'], name='transaction_date_title'),
+        ]
 
     title = models.CharField(max_length=64)
     date = models.DateField(default=date.today)
@@ -56,7 +59,7 @@ class Transaction(models.Model):
 
     @property
     def is_split(self):
-        return len(self.splits.all()) > 2
+        return self.splits.count() > 2
 
     @property
     def is_system(self):
@@ -131,6 +134,11 @@ class Split(models.Model):
 
     class Meta:
         ordering = ['-date', 'title']
+        # these match the ordering, so lists are read from the index without sorting
+        indexes = [
+            models.Index(fields=['-date', 'title'], name='split_date_title'),
+            models.Index(fields=['account', '-date', 'title'], name='split_account_date_title'),
+        ]
 
     def __str__(self):
         return self.title

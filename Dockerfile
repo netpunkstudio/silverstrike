@@ -1,13 +1,15 @@
 FROM index.docker.io/library/python:slim
 
 WORKDIR /app
-# Copy the code
-ADD manage.py deploy/requirements.txt deploy/settings.py urls.py deploy/wsgi.py /app/
-ADD silverstrike /app/silverstrike
-
-# install deps
+# install deps before copying the code, so that code changes don't invalidate this layer
+ADD deploy/requirements.txt /app/
 RUN apt-get update -y && apt-get install -y gcc libmariadb-dev python3-dev libffi-dev pkg-config && \
-    pip install --no-cache-dir -r requirements.txt && apt-get remove -y gcc pkg-config && apt-get autoremove -y
+    pip install --no-cache-dir -r requirements.txt && apt-get remove -y gcc pkg-config && apt-get autoremove -y && \
+    rm -rf /var/lib/apt/lists/*
+
+# Copy the code
+ADD manage.py deploy/settings.py urls.py deploy/wsgi.py /app/
+ADD silverstrike /app/silverstrike
 
 # configure uwsgi and django
 ENV DJANGO_SETTINGS_MODULE=settings UWSGI_WSGI_FILE=wsgi.py UWSGI_HTTP=:8000 UWSGI_MASTER=1 UWSGI_WORKERS=2 UWSGI_THREADS=8 UWSGI_LAZY_APPS=1 UWSGI_WSGI_ENV_BEHAVIOR=holy

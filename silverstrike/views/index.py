@@ -7,7 +7,14 @@ from django.views import generic
 from rest_framework.authtoken.models import Token as AuthToken
 
 from silverstrike.lib import last_day_of_month
-from silverstrike.models import Account, RecurringTransaction, Split, Transaction
+from silverstrike.models import Account, AccountType, RecurringTransaction, Split, Transaction
+
+
+def _income_and_expenses(queryset):
+    sums = queryset.filter(opposing_account__account_type=AccountType.FOREIGN).aggregate(
+        income=models.Sum('amount', filter=models.Q(amount__gt=0)),
+        expenses=models.Sum('amount', filter=models.Q(amount__lt=0)))
+    return round(abs(sums['income'] or 0), 2), round(abs(sums['expenses'] or 0), 2)
 
 
 class IndexView(LoginRequiredMixin, generic.TemplateView):
@@ -18,18 +25,14 @@ class IndexView(LoginRequiredMixin, generic.TemplateView):
         dend = last_day_of_month(dstart)
         context = super().get_context_data(**kwargs)
         context['menu'] = 'home'
-        queryset = Split.objects.personal_dashboard().past()
-        context['balance'] = queryset.aggregate(
-            models.Sum('amount'))['amount__sum'] or 0
-        queryset = queryset.date_range(dstart, dend)
-        context['income'] = round(abs(queryset.income().aggregate(
-                models.Sum('amount'))['amount__sum'] or 0), 2)
-        context['expenses'] = round(abs(queryset.expense().aggregate(
-                models.Sum('amount'))['amount__sum'] or 0), 2)
+        queryset = Split.objects.personal_dashboard().past().date_range(dstart, dend)
+        context['income'], context['expenses'] = _income_and_expenses(queryset)
         context['difference'] = round(context['income'] - context['expenses'], 2)
 
-        context['accounts'] = Account.objects.personal().shown_on_dashboard()
-        upcoming = Split.objects.personal().upcoming().transfers_once()
+        context['accounts'] = Account.objects.personal().shown_on_dashboard().load_balances()
+        context['balance'] = sum(account.balance for account in context['accounts']) or 0
+        upcoming = Split.objects.personal().upcoming().transfers_once().select_related(
+            'account', 'transaction')
         recurrences = RecurringTransaction.objects.due_in_month()
 
         context['upcoming_transactions'] = upcoming
@@ -58,11 +61,7 @@ class IndexView(LoginRequiredMixin, generic.TemplateView):
         previous_last = dstart - timedelta(days=1)
         previous_first = previous_last.replace(day=1)
         queryset = Split.objects.personal().date_range(previous_first, previous_last)
-        context['previous_income'] = round(abs(queryset.income().aggregate(
-            models.Sum('amount'))['amount__sum'] or 0), 2)
-
-        context['previous_expenses'] = round(abs(queryset.expense().aggregate(
-                models.Sum('amount'))['amount__sum'] or 0), 2)
+        context['previous_income'], context['previous_expenses'] = _income_and_expenses(queryset)
         context['previous_difference'] = round(context['previous_income'] - context['previous_expenses'], 2)
         context['today'] = date.today()
         context['last_month'] = previous_first

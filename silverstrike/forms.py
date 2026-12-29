@@ -243,6 +243,38 @@ class ReconcilationForm(forms.ModelForm):
             self.add_error('balance', 'You provided the same balance!')
 
 
+class SharedChoicesMixin:
+    """
+    A ModelChoiceField queries its choices again for every form of a formset.
+    This loads them once, when the first form is rendered, and shares them.
+    """
+    shared_choices = ['account', 'opposing_account', 'category']
+
+    def add_fields(self, form, index):
+        super().add_fields(form, index)
+        for name in self.shared_choices:
+            if name in form.fields:
+                form.fields[name].choices = self._get_shared_choices(name, form.fields[name].choices)
+
+    def _get_shared_choices(self, name, choices):
+        cache = self.__dict__.setdefault('_shared_choices', {})
+
+        def load():
+            if name not in cache:
+                # not list(choices), that runs a count query for the length first
+                cache[name] = [choice for choice in choices]
+            return cache[name]
+        return load
+
+
+class SplitInlineFormSet(SharedChoicesMixin, forms.models.BaseInlineFormSet):
+    pass
+
+
+class CategoryAssignBaseFormSet(SharedChoicesMixin, forms.models.BaseModelFormSet):
+    pass
+
+
 class SplitForm(forms.ModelForm):
     class Meta:
         model = models.Split
@@ -254,7 +286,7 @@ class SplitForm(forms.ModelForm):
 
 
 TransactionFormSet = forms.models.inlineformset_factory(
-    models.Transaction, models.Split, form=SplitForm, extra=1
+    models.Transaction, models.Split, form=SplitForm, formset=SplitInlineFormSet, extra=1
     )
 
 
@@ -265,4 +297,5 @@ class ExportForm(forms.Form):
         queryset=models.Account.objects.personal())
 
 
-CategoryAssignFormset = forms.modelformset_factory(models.Split, fields=('category',), extra=0)
+CategoryAssignFormset = forms.modelformset_factory(
+    models.Split, formset=CategoryAssignBaseFormSet, fields=('category',), extra=0)

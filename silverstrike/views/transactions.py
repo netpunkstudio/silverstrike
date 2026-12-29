@@ -14,6 +14,8 @@ class TransactionDetailView(LoginRequiredMixin, generic.DetailView):
     def get_context_data(self, **kwargs):
         context = super(TransactionDetailView, self).get_context_data(**kwargs)
         context['menu'] = 'transactions'
+        context['splits'] = self.object.splits.transfers_once().select_related(
+            'account', 'opposing_account', 'category')
         return context
 
 
@@ -34,7 +36,9 @@ class TransactionIndex(LoginRequiredMixin, generic.ListView):
     paginate_by = 50
 
     def get_queryset(self):
-        queryset = super().get_queryset().filter(account__account_type=AccountType.PERSONAL)
+        queryset = super().get_queryset().filter(
+            account__account_type=AccountType.PERSONAL).select_related(
+            'account', 'opposing_account', 'category', 'transaction')
 
         if 'category' in self.request.GET:
             queryset = queryset.filter(category_id=self.request.GET['category'])
@@ -84,7 +88,8 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
 
     def get_initial(self):
         initial = super().get_initial()
-        self.transaction = Split.objects.get(transaction_id=self.kwargs.get('pk'), amount__gt=0)
+        self.transaction = Split.objects.select_related('account', 'opposing_account', 'category').get(
+            transaction_id=self.kwargs.get('pk'), amount__gt=0)
         initial['src'] = self.transaction.opposing_account.pk
         initial['dst'] = self.transaction.account.pk
         if self.object.transaction_type == Transaction.WITHDRAW:

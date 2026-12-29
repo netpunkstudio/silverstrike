@@ -67,15 +67,11 @@ class AccountIndex(LoginRequiredMixin, generic.TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['menu'] = 'accounts'
-        balances = Split.objects.personal().past().order_by('account_id').values(
-            'account_id').annotate(Sum('amount'))
+        balances = dict(Split.objects.personal().past().order_by('account_id').values_list(
+            'account_id').annotate(Sum('amount')))
         accounts = list(Account.objects.personal().values('id', 'name', 'active'))
         for a in accounts:
-            a['balance'] = 0
-        for b in balances:
-            for a in accounts:
-                if a['id'] == b['account_id']:
-                    a['balance'] = round(b['amount__sum'], 2)
+            a['balance'] = round(balances.get(a['id'], 0), 2)
         context['accounts'] = accounts
         return context
 
@@ -84,6 +80,11 @@ class ForeignAccountIndex(LoginRequiredMixin, generic.ListView):
     template_name = 'silverstrike/foreign_accounts.html'
     queryset = Account.objects.foreign()
     paginate_by = 20
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['object_list'].load_balances()
+        return context
 
 
 class AccountView(LoginRequiredMixin, generic.ListView):

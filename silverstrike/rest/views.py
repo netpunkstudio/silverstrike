@@ -29,7 +29,7 @@ class AccountViewSet(viewsets.ModelViewSet):
 
 
 class TransactionViewSet(viewsets.ModelViewSet):
-    queryset = Transaction.objects.all()
+    queryset = Transaction.objects.prefetch_related('splits')
     serializer_class = TransactionSerializer
 
 
@@ -46,14 +46,15 @@ class RecurringTransactionsViewset(viewsets.ModelViewSet):
 
 class AccountNameView(views.APIView):
     def get(self, request, format=None):
-        serializer = serializers.AccountNameSerializer(Account.objects.all(), many=True)
+        serializer = serializers.AccountNameSerializer(
+            Account.objects.only('id', 'name', 'account_type'), many=True)
         return Response(serializer.data)
 
 
 class RecurrenceNameView(views.APIView):
     def get(self, request, format=None):
         serializer = serializers.RecurrenceNameSerializer(
-            RecurringTransaction.objects.all(), many=True)
+            RecurringTransaction.objects.only('id', 'title'), many=True)
         return Response(serializer.data)
 
 

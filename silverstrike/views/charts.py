@@ -3,6 +3,7 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Min
 from django.views import generic
 
 from silverstrike.lib import last_day_of_month
@@ -20,9 +21,9 @@ class ChartView(LoginRequiredMixin, generic.TemplateView):
         context['minus_6_months'] = date.today() - relativedelta(months=6)
         context['minus_12_months'] = date.today() - relativedelta(years=1)
         context['all_time'] = date.today()
-        if Transaction.objects.first():
-            earliest_transaction = Transaction.objects.earliest('date')
-            context['all_time'] = earliest_transaction.date - relativedelta(days=1)
+        earliest = Transaction.objects.aggregate(Min('date'))['date__min']
+        if earliest:
+            context['all_time'] = earliest - relativedelta(days=1)
 
         context['first_day_of_month'] = date.today().replace(day=1)
         context['last_day_of_month'] = last_day_of_month(date.today())

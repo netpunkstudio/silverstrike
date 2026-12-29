@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Max
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse, reverse_lazy
@@ -20,12 +21,12 @@ class RecurrenceCreateView(LoginRequiredMixin, generic.edit.CreateView):
 class ReccurrenceSetNextOccurence(LoginRequiredMixin, generic.View):
 
     def post(self, request, *args, **kwargs):
-        for r in RecurringTransaction.objects.due_in_month():
+        for r in RecurringTransaction.objects.due_in_month().annotate(
+                last_date=Max('recurrences__date')):
             old = r.date
-            t = r.recurrences.first()
-            if not t:
+            if not r.last_date:
                 continue
-            while t.date >= r.date:
+            while r.last_date >= r.date:
                 r.date = r.update_date()
             if old != r.date:
                 r.save()
@@ -48,7 +49,9 @@ class RecurrenceTransactionCreateView(LoginRequiredMixin, generic.edit.CreateVie
     template_name = 'silverstrike/transaction_edit.html'
 
     def get_form(self, form_class=None):
-        self.recurrence = get_object_or_404(RecurringTransaction, pk=self.kwargs['pk'])
+        self.recurrence = get_object_or_404(
+            RecurringTransaction.objects.select_related('src', 'dst', 'category'),
+            pk=self.kwargs['pk'])
         if self.recurrence.transaction_type == Transaction.WITHDRAW:
             form_class = WithdrawForm
         elif self.recurrence.transaction_type == Transaction.DEPOSIT:
@@ -84,7 +87,8 @@ class RecurrenceDeleteView(LoginRequiredMixin, generic.edit.DeleteView):
 class RecurringTransactionIndex(LoginRequiredMixin, generic.ListView):
     template_name = 'silverstrike/recurring_transactions.html'
     context_object_name = 'transactions'
-    queryset = RecurringTransaction.objects.exclude(interval=RecurringTransaction.DISABLED)
+    queryset = RecurringTransaction.objects.exclude(
+        interval=RecurringTransaction.DISABLED).prefetch_related('src', 'dst')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -115,5 +119,6 @@ class RecurringTransactionIndex(LoginRequiredMixin, generic.ListView):
 
 class DisabledRecurrencesView(LoginRequiredMixin, generic.ListView):
     template_name = 'silverstrike/disabled_recurrences.html'
-    queryset = RecurringTransaction.objects.filter(interval=RecurringTransaction.DISABLED)
+    queryset = RecurringTransaction.objects.filter(
+        interval=RecurringTransaction.DISABLED).prefetch_related('src', 'dst')
     paginate_by = 20

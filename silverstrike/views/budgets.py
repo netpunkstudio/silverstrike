@@ -3,6 +3,7 @@ from datetime import date
 from dateutil.relativedelta import relativedelta
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
 from django.db.models import Sum
 from django.urls import reverse_lazy
 from django.views import generic
@@ -27,7 +28,7 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
 
     def get_initial(self):
         # assigned categories
-        self.budgets = Budget.objects.for_month(self.month)
+        self.budgets = Budget.objects.for_month(self.month).prefetch_related('category')
         budget_spending = Split.objects.personal().past().date_range(
             self.month, last_day_of_month(self.month)).order_by('category').values(
                 'category', 'category__name').annotate(spent=Sum('amount'))
@@ -73,6 +74,8 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
         return context
 
     def form_valid(self, form):
-        for f in form:
-            f.save()
+        # a single commit is a lot faster than one for every budget
+        with transaction.atomic():
+            for f in form:
+                f.save()
         return super(BudgetIndex, self).form_valid(form)

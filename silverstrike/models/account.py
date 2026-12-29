@@ -24,6 +24,22 @@ class AccountQuerySet(models.QuerySet):
     def shown_on_dashboard(self):
         return self.filter(show_on_dashboard=True)
 
+    def load_balances(self):
+        """
+        Evaluates the queryset and fetches the current balance of all its accounts
+        with one query, instead of one for every access to Account.balance.
+        """
+        balances = _balances_on([account.pk for account in self], date.today())
+        for account in self:
+            account._loaded_balance = balances[account.pk]
+        return self
+
+
+def _balances_on(account_ids, date):
+    sums = dict(Split.objects.filter(account_id__in=account_ids, date__lte=date).order_by().values_list(
+        'account_id').annotate(models.Sum('amount')))
+    return {pk: round(sums.get(pk) or 0, 2) for pk in account_ids}
+
 
 class Account(models.Model):
 
@@ -62,6 +78,8 @@ class Account(models.Model):
 
     @property
     def balance(self):
+        if hasattr(self, '_loaded_balance'):
+            return self._loaded_balance
         return self.balance_on(date.today())
 
     def balance_on(self, date):
@@ -73,23 +91,39 @@ class Account(models.Model):
 
     def get_data_points(self, dstart=date.today() - timedelta(days=365),
                         dend=date.today(), steps=30):
+        return self.data_points([self.pk], dstart, dend, steps)[self.pk]
+
+    @staticmethod
+    def data_points(account_ids, dstart, dend, steps=30):
+        """
+        Returns the data points of several accounts, using two queries in total
+        """
+        balances = _balances_on(account_ids, dstart - timedelta(days=1))
+        transactions = {pk: [] for pk in account_ids}
+        for pk, transaction_date, amount in Split.objects.filter(
+                account_id__in=account_ids).date_range(dstart, dend).order_by(
+                '-transaction__date').values_list('account_id', 'transaction__date', 'amount'):
+            transactions[pk].append((transaction_date, amount))
+        return {pk: Account._get_steps(balances[pk], transactions[pk], dstart, dend, steps)
+                for pk in account_ids}
+
+    @staticmethod
+    def _get_steps(balance, transactions, dstart, dend, steps):
+        """
+        transactions are tuples of date and amount, latest first
+        """
         step = (dend - dstart) / steps
         if step < timedelta(days=1):
             step = timedelta(days=1)
             steps = int((dend - dstart) / step)
         data_points = []
-        balance = self.balance_on(dstart - timedelta(days=1))
-        transactions = list(Split.objects.prefetch_related('transaction').filter(
-            account_id=self.pk).date_range(dstart, dend).order_by(
-            '-transaction__date'))
         for i in range(steps):
-            while len(transactions) > 0 and transactions[-1].transaction.date <= dstart:
-                t = transactions.pop()
-                balance += t.amount
+            while len(transactions) > 0 and transactions[-1][0] <= dstart:
+                balance += transactions.pop()[1]
             data_points.append((dstart, balance))
             dstart += step
-        for t in transactions:
-            balance += t.amount
+        for _date, amount in transactions:
+            balance += amount
         data_points.append((dend, balance))
         return data_points
 
