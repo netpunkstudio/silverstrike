@@ -130,8 +130,8 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
     @staticmethod
     def _get_account(name):
         # names are only unique per account type
-        account = models.Account.objects.filter(name=name).exclude(
-            account_type=models.AccountType.SYSTEM).order_by('account_type').first()
+        account = forms.find_account(
+            models.Account.objects.exclude(account_type=models.AccountType.SYSTEM), name)
         return account or models.Account.objects.create(
             name=name, account_type=models.AccountType.FOREIGN)
 
@@ -148,7 +148,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
         skipped = 0
         for i in range(len(data)):
             title = request.POST.get('title-{}'.format(i), '').strip()[:64]
-            account = request.POST.get('account-{}'.format(i), '').strip()[:64]
+            account = request.POST.get('account-{}'.format(i), '').strip()[:64].rstrip()
             recurrence = int(request.POST.get('recurrence-{}'.format(i), '-1'))
             ignore = request.POST.get('ignore-{}'.format(i), '')
             book_date = data[i].book_date

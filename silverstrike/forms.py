@@ -2,9 +2,20 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.db.models import Q
+from django.db.models.functions import Trim
 from django.utils.translation import gettext as _
 
 from silverstrike import importers, models
+
+
+def find_account(accounts, name):
+    """
+    Returns the account with this name. Input is trimmed, but the stored names may not be, so if there
+    is none it returns the first one that only differs by surrounding spaces, or None.
+    """
+    accounts = accounts.order_by('account_type', 'pk')
+    return (accounts.filter(name=name).first()
+            or accounts.annotate(trimmed_name=Trim('name')).filter(trimmed_name=name).first())
 
 
 class ImportUploadForm(forms.ModelForm):
@@ -159,9 +170,11 @@ class ForeignAccountTransactionForm(TransactionForm):
 
     @db_transaction.atomic
     def save(self, commit=True):
-        account, _ = models.Account.objects.get_or_create(
-            name=self.cleaned_data[self.foreign_account_field],
-            account_type=models.AccountType.FOREIGN)
+        name = self.cleaned_data[self.foreign_account_field]
+        account = find_account(models.Account.objects.foreign(), name)
+        if not account:
+            account, _ = models.Account.objects.get_or_create(
+                name=name, account_type=models.AccountType.FOREIGN)
         setattr(self.instance, self.foreign_account_field, account)
         return super().save(commit)
 

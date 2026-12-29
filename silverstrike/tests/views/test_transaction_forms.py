@@ -214,3 +214,65 @@ class ValueDateTests(TransactionFormTestCase):
             with self.subTest(type=type):
                 self.client.post(reverse(type + '_new'), self.data(type))
                 self.assertDates(Transaction.objects.latest('pk'), date(2020, 1, 1), date(2020, 1, 1))
+
+
+class ForeignAccountTests(TransactionFormTestCase):
+    def setUp(self):
+        super().setUp()
+        self.padded = self.foreign(' Padded ')
+
+    def foreign(self, name):
+        return Account.objects.create(name=name, account_type=AccountType.FOREIGN)
+
+    def check(self, name, expected):
+        accounts = Account.objects.count()
+        for type, field, other in (('withdraw', 'dst', 'src'), ('deposit', 'src', 'dst')):
+            with self.subTest(type=type):
+                with CaptureQueriesContext(connection) as queries:
+                    response = self.client.post(reverse(type + '_new'), {
+                        'title': 'title', 'amount': 10, 'date': '2020-01-01',
+                        field: name, other: self.personal.pk})
+                self.assertEqual(response.status_code, 302)
+                transaction = Transaction.objects.latest('pk')
+                self.assertEqual(getattr(transaction, field), expected)
+                self.assertEqual(transaction.splits.filter(account=expected).count(), 1)
+        self.assertEqual(Account.objects.count(), accounts)
+        return len(queries)
+
+    def test_account_with_surrounding_whitespace_is_reused(self):
+        self.check('Padded', self.padded)
+        self.check(' Padded ', self.padded)
+        self.padded.refresh_from_db()
+        self.assertEqual(self.padded.name, ' Padded ')
+
+    def test_exact_name_is_preferred(self):
+        self.check('Padded', self.foreign('Padded'))
+
+    def test_first_of_several_accounts_is_used(self):
+        self.foreign('Padded ')
+        self.check('Padded', self.padded)
+
+    def test_other_account_types_are_ignored(self):
+        Account.objects.create(name='shop ')
+        Account.objects.create(name='shop')
+        self.check('shop', self.shop)
+
+    def test_personal_account_is_not_used(self):
+        Account.objects.create(name='Mine ')
+        self.client.post(reverse('withdraw_new'), {
+            'title': 'title', 'amount': 10, 'date': '2020-01-01', 'src': self.personal.pk, 'dst': 'Mine'})
+        account = Transaction.objects.get().dst
+        self.assertEqual((account.name, account.account_type), ('Mine', AccountType.FOREIGN))
+
+    def test_queries_do_not_depend_on_the_number_of_accounts(self):
+        before = self.check('Padded', self.padded)
+        for i in range(20):
+            self.foreign('Other {} '.format(i))
+        self.assertEqual(self.check('Padded', self.padded), before)
+
+    def test_edit_keeps_the_account(self):
+        transaction = create_transaction(
+            'title', self.personal, self.padded, 10, Transaction.WITHDRAW, date(2020, 1, 1))
+        self.submit_unchanged(reverse('transaction_update', args=[transaction.pk]))
+        transaction.refresh_from_db()
+        self.assertEqual(transaction.dst, self.padded)

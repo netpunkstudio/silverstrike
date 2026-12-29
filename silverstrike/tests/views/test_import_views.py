@@ -153,3 +153,15 @@ class ChaseImportViewTests(TestCase):
         url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
         self.client.post(url, self.form_data(self.rows(url)))
         self.assertEqual(Transaction.objects.get().dst, personal)
+
+    def test_account_with_surrounding_whitespace_is_reused(self):
+        shop = Account.objects.create(name='SHOP ', account_type=AccountType.FOREIGN)
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        self.client.post(url, self.form_data(self.rows(url)))
+        self.assertEqual(Transaction.objects.get().dst, shop)
+
+    def test_shortened_account_name_has_no_trailing_whitespace(self):
+        name = 'x' * 63
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,{} SHOP,Food,Sale,-5.25,\n'.format(name)).url
+        self.client.post(url, self.form_data(self.rows(url)))
+        self.assertEqual(Transaction.objects.get().dst.name, name)
