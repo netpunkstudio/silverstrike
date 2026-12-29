@@ -58,7 +58,9 @@ class RecurrenceTransactionCreateView(LoginRequiredMixin, generic.edit.CreateVie
             form_class = DepositForm
         else:
             form_class = TransferForm
-        return form_class(**self.get_form_kwargs())
+        form = form_class(**self.get_form_kwargs())
+        form.offer_category(self.recurrence.category)
+        return form
 
     def get_initial(self):
         initial = super().get_initial()

@@ -6,7 +6,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from silverstrike.models import Account, AccountType, Category, Split, Transaction
+from silverstrike.models import (Account, AccountType, Category,
+                                 RecurringTransaction, Split, Transaction)
 from silverstrike.tests import create_transaction
 
 
@@ -151,3 +152,29 @@ class AssignCategoryTests(TransactionFormTestCase):
         self.assertEqual(count_updates(0, 3), (0, 1))
         self.assertEqual(count_updates(1, 3), (2, 2))
         self.assertEqual(count_updates(4, 3), (8, 2))
+
+
+class RecurrenceCategoryTests(TransactionFormTestCase):
+    def setUp(self):
+        super().setUp()
+        self.recurrence = RecurringTransaction.objects.create(
+            title='title', amount=10, date=date(2020, 1, 1), src=self.personal, dst=self.shop,
+            category=self.food, interval=RecurringTransaction.MONTHLY,
+            transaction_type=Transaction.WITHDRAW)
+        self.url = reverse('recurrence_transaction_create', args=[self.recurrence.pk])
+        Category.objects.update(active=False)
+
+    def test_inactive_category_is_used(self):
+        self.assertContains(self.client.get(self.url), '<option value="{}" selected>food</option>'.format(
+            self.food.pk), count=1, html=True)
+        self.submit_unchanged(self.url)
+        self.assertCategories(Transaction.objects.get(), self.food, self.food)
+
+    def test_other_inactive_categories_are_not_offered(self):
+        form = self.client.get(self.url).context['form']
+        self.assertEqual(list(form.fields['category'].queryset), [self.food])
+
+    def test_no_category(self):
+        RecurringTransaction.objects.update(category=None)
+        self.submit_unchanged(self.url)
+        self.assertCategories(Transaction.objects.get(), None, None)
