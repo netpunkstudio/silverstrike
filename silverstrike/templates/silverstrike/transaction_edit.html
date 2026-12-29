@@ -63,7 +63,7 @@
       <div class="form-group{% if form.amount.errors %} has-error{% endif %}">
         <label class="col-sm-2 control-label" for="{{ form.amount.id_for_label }}">{{ form.amount.label }}</label>
         <div class="col-sm-8">
-          {{ form.amount|add_class:"form-control" }}
+          {{ form.amount|add_class:"form-control money" }}
           {% for error in form.amount.errors %}
           <span class="help-block">{{ error }}</span>
           {% endfor %}

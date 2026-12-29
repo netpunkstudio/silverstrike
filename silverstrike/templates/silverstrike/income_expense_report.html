@@ -16,16 +16,16 @@
         <table class="table">
             <tr>
                 <th>{% trans 'Month' %}</th>
-                <th>{% trans 'Income' %}</th>
-                <th>{% trans 'Expense' %}</th>
-                <th>{% trans 'Total' %}</th>
+                <th class="money">{% trans 'Income' %}</th>
+                <th class="money">{% trans 'Expense' %}</th>
+                <th class="money">{% trans 'Total' %}</th>
             </tr>
             {% for row in result %}
             <tr>
                 <td>{{ row.month|date:"M Y" }}</td>
-                <td>{{ row.income }}</td>
-                <td>{{ row.expense }}</td>
-                <td>{{ row.total }}</td>
+                <td class="money">{{ row.income|floatformat:"2g" }}</td>
+                <td class="money">{{ row.expense|floatformat:"2g" }}</td>
+                <td class="money">{{ row.total|floatformat:"2g" }}</td>
             </tr>
             {% endfor %}
         </table>

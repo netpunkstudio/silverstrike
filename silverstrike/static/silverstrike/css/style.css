@@ -41,3 +41,21 @@
 .text-right {
   text-align: right;
 }
+
+/* amounts of money: cells, their column headers and inputs */
+.money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* header above a column of inputs: skip the padding and border of .form-control */
+.table > thead > tr > th.money-input,
+.table > tbody > tr > th.money-input {
+  padding-right: 21px;
+}
+
+/* let the spin buttons sit in the padding, or they push the digits off the edge */
+.money::-webkit-inner-spin-button {
+  margin-right: -15px;
+}

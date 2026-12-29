@@ -2,7 +2,6 @@
 {% load i18n %}
 {% load static %}
 {% load tags %}
-{% load humanize %}
 
 {% block content_header %}
 <h1>{% trans 'Transactions' %}</h1>
@@ -24,7 +23,7 @@
     <th class="hidden-xs">{% trans 'Type' %}</th>
     <th>{% trans 'Date' %}</th>
     <th class="hidden-xs">{% trans 'Booking Date' %}</th>
-    <th>{% trans 'Amount' %}</th>
+    <th class="money">{% trans 'Amount' %}</th>
     <th class="hidden-xs">{% trans 'Account' %}</th>
     <th class="hidden-xs">{% trans 'Opposing Account' %}</th>
     <th class="hidden-xs">{% trans 'Category' %}</th>
@@ -35,8 +34,8 @@
   <td class="hidden-xs">{{ transaction.transaction.get_transaction_type_str }}</td>
   <td>{{ transaction.transaction.date }}</td>
   <td class="hidden-xs">{{ transaction.date }}</td>
-  <td class="text-right {% if transaction.is_deposit %}text-green{% elif transaction.is_withdraw %}text-red{% endif %}">
-    {% if transaction.is_transfer %}{{ transaction.amount|negate|intcomma }}{% else %}{{ transaction.amount|intcomma }}{% endif %}
+  <td class="money {% if transaction.is_deposit %}text-green{% elif transaction.is_withdraw %}text-red{% endif %}">
+    {% if transaction.is_transfer %}{{ transaction.amount|negate|floatformat:"2g" }}{% else %}{{ transaction.amount|floatformat:"2g" }}{% endif %}
   </td>
   <td class="hidden-xs"><a href="{{ transaction.account.get_absolute_url }}">{{ transaction.account }}</a></td>
   <td class="hidden-xs">{% if not transaction.is_system %}<a href="{{ transaction.opposing_account.get_absolute_url }}">{{ transaction.opposing_account }}</a>{% endif %}</td>

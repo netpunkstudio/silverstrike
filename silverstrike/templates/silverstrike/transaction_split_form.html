@@ -40,6 +40,8 @@
           <div class="col-sm-8">
             {% if field|widget_type == 'dateinput' %}
             {{ field|add_class:"form-control dateinput" }}
+            {% elif field.name == 'amount' %}
+            {{ field|add_class:"form-control money" }}
             {% else %}
             {{ field|add_class:"form-control" }}
             {% endif %}
@@ -59,7 +61,7 @@
         {% if forloop.first %}
         <tr>
           {% for field in split.visible_fields %}
-          <th>{{ field.label }}</th>
+          <th{% if field.name == 'amount' %} class="money money-input"{% endif %}>{{ field.label }}</th>
           {% endfor %}
         </tr>
         {% endif %}
@@ -71,6 +73,8 @@
           <td class="form-group{% if field.errors %} has-error{% endif %}">
             {% if field|widget_type == 'dateinput' %}
             {{ field|add_class:"form-control dateinput" }}
+            {% elif field.name == 'amount' %}
+            {{ field|add_class:"form-control money" }}
             {% else %}
             {{ field|add_class:"form-control" }}
             {% endif %}

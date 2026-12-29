@@ -3,7 +3,6 @@
 {% load static %}
 {% load tags %}
 {% load widget_tweaks %}
-{% load humanize %}
 
 {% block content_header %}
 <h1>Uncategorized expenses
@@ -28,14 +27,14 @@
         <tr>
           <th>{% trans 'Title' %}</th>
           <th>{% trans 'Date' %}</th>
-          <th>{% trans 'Amount' %}</th>
+          <th class="money">{% trans 'Amount' %}</th>
           <th>{% trans 'Category' %}</th>
         </tr>
       {% for object, form in results %}
         <tr>
         <td>{{ object.title }}</td>
         <td>{{ object.date }}</td>
-        <td class="text-right">{{ object.amount|intcomma }}</td>
+        <td class="money">{{ object.amount|floatformat:"2g" }}</td>
         <td>{{ form.id }}{{ form.category|add_class:"form-control" }}</td>
         </tr>
       {% endfor %}

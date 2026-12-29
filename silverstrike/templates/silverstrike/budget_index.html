@@ -2,7 +2,6 @@
 {% load i18n %}
 {% load static %}
 {% load widget_tweaks %}
-{% load humanize %}
 
 {% block content_header %}
 <h1>{% trans 'Budgets' %}</h1>
@@ -27,7 +26,7 @@
     <div class="small-box bg-yellow">
       <div class="inner">
         <h4>{% trans 'Allocated' %}</h4>
-        <h3>{{ allocated }}</h3>
+        <h3>{{ allocated|floatformat:"2g" }}</h3>
       </div>
     </div>
   </div>
@@ -35,7 +34,7 @@
     <div class="small-box bg-red">
       <div class="inner">
         <h4>{% trans 'Spent' %}</h4>
-        <h3>{{ spent }}</h3>
+        <h3>{{ spent|floatformat:"2g" }}</h3>
       </div>
     </div>
   </div>
@@ -43,7 +42,7 @@
     <div class="small-box bg-green">
       <div class="inner">
         <h4>{% trans 'Left to spend' %}</h4>
-        <h3>{{ left }}</h3>
+        <h3>{{ left|floatformat:"2g" }}</h3>
       </div>
     </div>
   </div>
@@ -60,9 +59,9 @@
       <thead>
         <tr>
           <th class="col-md-6">{% trans 'Name' %}</th>
-          <th class="col-md-2">{% trans 'Allocated' %}</th>
-          <th class="col-md-2">{% trans 'Money spent' %}</th>
-          <th class="col-md-2">{% trans 'Left' %}</th>
+          <th class="col-md-2 money money-input">{% trans 'Allocated' %}</th>
+          <th class="col-md-2 money">{% trans 'Money spent' %}</th>
+          <th class="col-md-2 money">{% trans 'Left' %}</th>
         </tr>
       </thead>
       <tbody>
@@ -79,10 +78,10 @@
             {{ form.errors }}
           </td>
           <td>
-              {{ form.amount|add_class:"form-control" }}
+              {{ form.amount|add_class:"form-control money" }}
           </td>
-          <td class="text-right">{{ form.spent.value|intcomma }}</td>
-          <td class="text-right">{{ form.left.value|intcomma }}</td>
+          <td class="money">{{ form.spent.value|floatformat:"2g" }}</td>
+          <td class="money">{{ form.left.value|floatformat:"2g" }}</td>
         </tr>
         {% endfor %}
       </tbody>

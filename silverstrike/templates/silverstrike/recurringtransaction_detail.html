@@ -32,10 +32,10 @@
     <th>{% trans 'Destination' %}</th><td><a href="{{ recurrence.dst.get_absolute_url }}">{{ recurrence.dst }}</a></td>
   </tr>
   <tr>
-    <th>{% trans 'Amount' %}</th><td{% if recurrence.is_deposit %} class="text-green"{% elif recurrence.is_withdraw %} class="text-red"{% endif %}>{{ recurrence.amount }}</td>
+    <th>{% trans 'Amount' %}</th><td class="money{% if recurrence.is_deposit %} text-green{% elif recurrence.is_withdraw %} text-red{% endif %}">{{ recurrence.amount|floatformat:"2g" }}</td>
   </tr>
   <tr>
-    <th>{% trans 'Average amount' %}</th><td>{{ recurrence.average_amount }}</td>
+    <th>{% trans 'Average amount' %}</th>{% with average=recurrence.average_amount %}<td class="money">{{ average|floatformat:"2g"|default:average }}</td>{% endwith %}
   </tr>
   {% if recurrence.category %}
   <tr><th>{% trans 'Category' %}</th><td>
@@ -63,13 +63,13 @@
 <table class="table">
   <tr>
   <th>{% trans 'Title' %}</th>
-  <th>{% trans 'Amount' %}</th>
+  <th class="money">{% trans 'Amount' %}</th>
   <th>{% trans 'Date' %}</th>
   </tr>
   {% for transaction in recurrence.recurrences.last_10 %}
   <tr>
     <td><a href="{{ transaction.get_absolute_url}} ">{{ transaction.title }}</a></td>
-    <td>{{ transaction.amount }}</td>
+    <td class="money">{{ transaction.amount|floatformat:"2g" }}</td>
     <td>{{ transaction.date }}</td>
   </tr>
   {% endfor %}

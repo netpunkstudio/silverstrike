@@ -1,7 +1,6 @@
 {% extends 'silverstrike/base.html' %}
 {% load i18n %}
 {% load static %}
-{% load humanize %}
 {% load tags %}
 
 {% block content_header %}
@@ -51,8 +50,8 @@
     <table class="table table-striped">
       <tr>
         <th>{% trans 'Name' %}</th>
-        <th>{% trans 'Expense' %}</th>
-        <th>{% trans 'Income' %}</th>
+        <th class="money">{% trans 'Expense' %}</th>
+        <th class="money">{% trans 'Income' %}</th>
       </tr>
       {% for category in categories %}
       <tr>
@@ -63,11 +62,11 @@
           {% trans 'Uncategorized' %}
           {% endif %}
         </td>
-        <td class="text-right text-red">{{ category.spent|intcomma }}</td>
-        <td class="text-right text-green">{{ category.income|intcomma }}</td>
+        <td class="money text-red">{{ category.spent|floatformat:"2g" }}</td>
+        <td class="money text-green">{{ category.income|floatformat:"2g" }}</td>
       </tr>
       {% endfor %}
-      <tr><th>{% trans 'Total' %}</th><th class="text-right text-red">{{ sum_expense }}</th><th class="text-right text-green">{{ sum_income }}</th></tr>
+      <tr><th>{% trans 'Total' %}</th><th class="money text-red">{{ sum_expense|floatformat:"2g" }}</th><th class="money text-green">{{ sum_income|floatformat:"2g" }}</th></tr>
     </table>
   </div>
   <div class="box-footer">

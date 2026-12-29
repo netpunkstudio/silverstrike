@@ -23,14 +23,14 @@
 <table class="table table-striped">
   <tr>
     <th>{% trans 'Title' %}</th>
-    <th>{% trans 'Amount' %}</th>
+    <th class="money">{% trans 'Amount' %}</th>
     <th>{% trans 'Source Account' %}</th>
     <th>{% trans 'Destination Account' %}</th>
   </tr>
 {% for transaction in object_list %}
 <tr>
   <td><a href="{{ transaction.get_absolute_url }}">{{ transaction.title }}</a></td>
-  <td{% if transaction.is_deposit %} class="text-green"{% elif transaction.is_withdraw %} class="text-red" {% endif %}>{{ transaction.signed_amount }}</td>
+  <td class="money{% if transaction.is_deposit %} text-green{% elif transaction.is_withdraw %} text-red{% endif %}">{{ transaction.signed_amount|floatformat:"2g" }}</td>
   <td><a href="{{ transaction.src.get_absolute_url }}">{{ transaction.src }}</a></td>
   <td><a href="{{ transaction.dst.get_absolute_url }}">{{ transaction.dst }}</a></td>
 {% endfor %}

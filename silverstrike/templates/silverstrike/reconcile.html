@@ -2,7 +2,7 @@
 {% load i18n %}
 {% load static %}
 {% load widget_tweaks %}
-{% load humanize %}
+{% load l10n %}
 
 {% block content_header %}
 <h1>{% trans 'Reconcile' %}
@@ -40,8 +40,8 @@
         <label class="col-sm-2 control-label" for="{{ form.balance.id_for_label }}">{{ form.balance.label }}
         </label>
         <div class="col-sm-8">
-          {{ form.balance|add_class:"form-control" }}
-          <span class="help-block">Current balance: {{ account.balance|intcomma }} &bull; Difference: <span id="amount-difference"></span></span>
+          {{ form.balance|add_class:"form-control money" }}
+          <span class="help-block">Current balance: {{ account.balance|floatformat:"2g" }} &bull; Difference: <span id="amount-difference"></span></span>
           {% for error in form.balance.errors %}
           <span class="help-block">{{ error }}</span>
           {% endfor %}
@@ -71,12 +71,14 @@
 <script src="{% static 'vendor/js/bootstrap-datepicker.min.js' %}"></script>
 <script src="{% static 'vendor/js/bootstrap3-typeahead.min.js' %}"></script>
 
+{% get_current_language as LANGUAGE_CODE %}
 <script>
   var changeEvent = null;
 $(function() {
   $('#{{ form.balance.id_for_label }}').change(function(e) {
     changeEvent = e;
-    $('#amount-difference').text({{ account.balance }} - e.target.value);
+    var difference = {{ account.balance|unlocalize }} - e.target.value;
+    $('#amount-difference').text(difference.toLocaleString('{{ LANGUAGE_CODE }}', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
   });
   $('#id_date').datepicker({
   autoclose: true,

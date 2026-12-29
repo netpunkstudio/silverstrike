@@ -29,7 +29,7 @@
                         <th>{% trans 'Title' %}</th>
                         <th>{% trans 'Notes' %}</th>
                         <th>{% trans 'Recurrence' %}</th>
-                        <th>{% trans 'Amount' %}</th>
+                        <th class="money">{% trans 'Amount' %}</th>
                         <th>{% trans 'Ignore' %}</th>
                     </tr>
                 {% for datum in data %}
@@ -51,7 +51,7 @@
                             {% endfor %}
                         </select>
                     </td>
-                    <td>{{ datum.amount }}</td>
+                    <td class="money">{{ datum.amount|floatformat:"2g" }}</td>
                     <td><input type="checkbox" name="ignore-{{forloop.counter0}}" {% if datum.ignore %}checked="true"{% endif %}></td>
                 </tr>
                 {% endfor %}
