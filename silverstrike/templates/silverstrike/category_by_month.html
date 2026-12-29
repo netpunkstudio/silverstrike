@@ -128,9 +128,9 @@ var myChart = new Chart(ctx, {
     labels: [
       {% for category in categories %}
       {% if category.id %}
-      "{{ category.name }}",
+      "{{ category.name|escapejs }}",
       {% else %}
-      "{% trans 'Uncategorized' %}",
+      "{% trans 'Uncategorized'|escapejs %}",
       {% endif %}
       {% endfor %}
     ],
@@ -157,9 +157,9 @@ var incomeChart = new Chart(document.getElementById("income-chart").getContext('
     labels: [
       {% for category in categories %}
       {% if category.id %}
-      "{{ category.name }}",
+      "{{ category.name|escapejs }}",
       {% else %}
-      "{% trans 'Uncategorized' %}",
+      "{% trans 'Uncategorized'|escapejs %}",
       {% endif %}
       {% endfor %}
     ],

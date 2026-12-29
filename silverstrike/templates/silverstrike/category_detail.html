@@ -124,7 +124,7 @@
       data: {
           labels: [
     {% for account, spent in account_spending.items %}
-    "{{ account.name }}",
+    "{{ account.name|escapejs }}",
     {% endfor %}
     ],
           datasets: [{
@@ -150,7 +150,7 @@
       data: {
           labels: [
     {% for account, spent in destination_spending.items %}
-    "{{ account.name }}",
+    "{{ account.name|escapejs }}",
     {% endfor %}
     ],
           datasets: [{
@@ -180,7 +180,7 @@
         }
       },
       data: {
-          labels: ["{{ month_before|date:'F Y'}}", "{{ previous_month|date:'F Y'}}", "{{ current_month|date:'F Y'}}"],
+          labels: ["{{ month_before|date:'F Y'|escapejs }}", "{{ previous_month|date:'F Y'|escapejs }}", "{{ current_month|date:'F Y'|escapejs }}"],
 
           datasets: [{
               backgroundColor: colors[0],

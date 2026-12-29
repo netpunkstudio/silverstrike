@@ -120,6 +120,14 @@
 <script src="{% static 'vendor/js/bootstrap3-typeahead.min.js' %}"></script>
 
 <script>
+// Account names are text, but typeahead's own highlighter would insert them as HTML.
+function highlightName(name) {
+  var escape = function(text) { return $('<i>').text(text).html(); };
+  // with an empty query there is nothing to highlight
+  return this.query
+    ? name.split(this.query).map(escape).join('<strong>' + escape(this.query) + '</strong>')
+    : escape(name);
+}
 $(function() {
   $('.date-input').datepicker({
   autoclose: true,
@@ -129,12 +137,12 @@ $(function() {
   });
   if ($('input#id_src').length > 0) {
       $.getJSON('{% url 'api_accounts' 'FOREIGN' %}').done(function (data) {
-          $('#id_src').typeahead({source: data});
+          $('#id_src').typeahead({source: data, highlighter: highlightName});
       });
   }
   if ($('input#id_dst').length > 0) {
       $.getJSON('{% url 'api_accounts' 'FOREIGN' %}').done(function (data) {
-          $('#id_dst').typeahead({source: data});
+          $('#id_dst').typeahead({source: data, highlighter: highlightName});
       });
   }
   $('.date-input').attr('autocomplete', 'off');

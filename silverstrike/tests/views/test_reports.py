@@ -105,5 +105,5 @@ class CategoryDetailChartTests(ReportTestCase):
             reverse('category_month', args=[category.pk, 2020, 3]), headers={'accept-language': 'de'})
         self.assertEqual(chart_data(response), ['1234.56,', '1234.56,', '-1.25,-2.50,-1234.56'])
         self.assertContains(response, '"Januar 2020", "Februar 2020", "März 2020"')
-        self.assertContains(response, '"Joe&#x27;s shop",')
+        self.assertContains(response, '"Joe\\u0027s shop",')
         self.assertContains(response, '<td class="money">-1.234,56</td>', html=True)

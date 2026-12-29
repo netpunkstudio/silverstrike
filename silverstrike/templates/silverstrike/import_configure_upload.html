@@ -69,13 +69,21 @@
 <script src="{% static 'vendor/js/bootstrap3-typeahead.min.js' %}"></script>
 
 <script>
+// Account names are text, but typeahead's own highlighter would insert them as HTML.
+function highlightName(name) {
+  var escape = function(text) { return $('<i>').text(text).html(); };
+  // with an empty query there is nothing to highlight
+  return this.query
+    ? name.split(this.query).map(escape).join('<strong>' + escape(this.query) + '</strong>')
+    : escape(name);
+}
 $(function() {
   // a second click would import everything twice
   $('#import-form').on('submit', function () {
     $(this).find('button[type=submit]').prop('disabled', true);
   });
   $.getJSON('{% url 'api_accounts' 'all' %}').done(function (data) {
-      $('.account-input').typeahead({source: data});
+      $('.account-input').typeahead({source: data, highlighter: highlightName});
   });
 })
 </script>
