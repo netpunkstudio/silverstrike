@@ -216,6 +216,45 @@ class ValueDateTests(TransactionFormTestCase):
                 self.assertDates(Transaction.objects.latest('pk'), date(2020, 1, 1), date(2020, 1, 1))
 
 
+class ImportedDatesTests(TransactionFormTestCase):
+    """An import stores the booking date for the account of the statement, and the transaction date for the other"""
+    booked = date(2020, 2, 3)
+    bought = date(2020, 1, 31)
+
+    def create_imported(self, type, negative, positive):
+        transaction = self.create(type)
+        Transaction.objects.filter(pk=transaction.pk).update(date=self.bought)
+        transaction.splits.filter(amount__lt=0).update(date=negative)
+        transaction.splits.filter(amount__gt=0).update(date=positive)
+        return transaction, reverse('transaction_update', args=[transaction.pk])
+
+    def assertDates(self, transaction, *dates):
+        self.assertEqual([split.date for split in transaction.splits.order_by('amount')], list(dates))
+
+    def test_dates_are_kept(self):
+        for type, dates, shown in (
+                (Transaction.WITHDRAW, (self.booked, self.bought), self.booked),
+                (Transaction.DEPOSIT, (self.bought, self.booked), self.booked),
+                (Transaction.TRANSFER, (self.booked, self.bought), self.booked),
+                (Transaction.TRANSFER, (self.bought, self.booked), self.bought)):
+            with self.subTest(type=type, dates=dates):
+                transaction, url = self.create_imported(type, *dates)
+                self.assertEqual(self.client.get(url).context['form']['value_date'].value(), shown)
+                self.submit_unchanged(url, title='new title', amount='12')
+                self.assertDates(transaction, *dates)
+                self.assertEqual(set(transaction.splits.values_list('title', flat=True)), {'new title'})
+
+    def test_changed_value_date_is_used_for_both(self):
+        transaction, url = self.create_imported(Transaction.WITHDRAW, self.booked, self.bought)
+        self.submit_unchanged(url, value_date='2020-02-10')
+        self.assertDates(transaction, date(2020, 2, 10), date(2020, 2, 10))
+
+    def test_removed_value_date_uses_the_transaction_date(self):
+        transaction, url = self.create_imported(Transaction.WITHDRAW, self.booked, self.bought)
+        self.submit_unchanged(url, value_date='')
+        self.assertDates(transaction, self.bought, self.bought)
+
+
 class ForeignAccountTests(TransactionFormTestCase):
     def setUp(self):
         super().setUp()

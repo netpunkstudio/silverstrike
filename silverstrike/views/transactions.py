@@ -120,10 +120,11 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
         if pair is None:
             return redirect('split_update', pk=self.object.pk)
         negative, self.transaction = pair
-        # The splits may have different categories. Lists and reports use the one of the personal
-        # account, and the negative split of a transfer.
+        # The splits may have different categories and dates. Lists and reports use the split of the
+        # personal account, and the negative one of a transfer.
         used, mirrored = pair if negative.account.is_personal else reversed(pair)
         self.category = used.category or mirrored.category
+        self.value_date = used.date
 
     def get_initial(self):
         initial = super().get_initial()
@@ -135,7 +136,7 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
             initial['src'] = self.transaction.opposing_account
         initial['amount'] = self.transaction.amount
         initial['category'] = self.category
-        initial['value_date'] = self.transaction.date
+        initial['value_date'] = self.value_date
         return initial
 
     def get_queryset(self):

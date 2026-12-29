@@ -136,24 +136,25 @@ class TransactionForm(forms.ModelForm):
                 Q(active=True) | Q(pk=category.pk)).order_by('name')
 
     def save(self, commit=True):
+        # Imported transactions have the booking date on one split and the transaction date on the
+        # other. The form shows only one of them, so both are kept unless it was changed.
+        keep_dates = (self.instance.pk and self.cleaned_data.get('value_date')
+                      and 'value_date' not in self.changed_data)
         transaction = super().save(commit)
-        src = transaction.src
-        dst = transaction.dst
-        amount = transaction.amount
-        value_date = self.cleaned_data.get('value_date') or transaction.date
-        models.Split.objects.update_or_create(
-            transaction=transaction, amount__lt=0,
-            defaults={'amount': -amount, 'account': src,
-                      'opposing_account': dst, 'date': value_date,
-                      'title': transaction.title,
-                      'category': self.cleaned_data['category']})
-        models.Split.objects.update_or_create(
-            transaction=transaction, amount__gt=0,
-            defaults={'amount': amount, 'account': dst,
-                      'opposing_account': src, 'date': value_date,
-                      'title': transaction.title,
-                      'category': self.cleaned_data['category']})
+        self._save_split(transaction, keep_dates, amount=-transaction.amount,
+                         account=transaction.src, opposing_account=transaction.dst)
+        self._save_split(transaction, keep_dates, amount=transaction.amount,
+                         account=transaction.dst, opposing_account=transaction.src)
         return transaction
+
+    def _save_split(self, transaction, keep_date, amount, **accounts):
+        values = {'amount': amount, 'title': transaction.title,
+                  'category': self.cleaned_data['category'], **accounts}
+        with_date = {**values, 'date': self.cleaned_data.get('value_date') or transaction.date}
+        side = {'amount__lt': 0} if amount < 0 else {'amount__gt': 0}
+        models.Split.objects.update_or_create(
+            transaction=transaction, **side,
+            defaults=values if keep_date else with_date, create_defaults=with_date)
 
 
 class TransferForm(TransactionForm):
