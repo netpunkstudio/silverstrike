@@ -59,6 +59,7 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
                 'category_name': budget.category.name,
                 'spent': round(self.budget_spending.get(budget.category_id, 0), 2),
                 'amount': budget.amount,
+                'original_amount': budget.amount,
                 'left': round(-self.budget_spending.get(budget.category_id, 0) + budget.amount, 2),
                 'month': self.month,
             })
@@ -71,6 +72,7 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
                 'category_name': category.name,
                 'spent': round(self.budget_spending.get(category.id, 0), 2),
                 'amount': 0,
+                'original_amount': 0,
                 'left': round(-self.budget_spending.get(category.id, 0), 2),
                 'month': self.month,
             })

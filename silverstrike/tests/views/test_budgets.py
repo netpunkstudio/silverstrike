@@ -1,4 +1,5 @@
 from datetime import date
+from html.parser import HTMLParser
 from unittest import mock
 
 from django.contrib.auth.models import User
@@ -14,6 +15,19 @@ class FakeDate(date):
     @classmethod
     def today(cls):
         return cls(2026, 6, 15)
+
+
+class FormParser(HTMLParser):
+    """Collects the fields of the budget formset"""
+    def __init__(self, response):
+        super().__init__()
+        self.data = {}
+        self.feed(response.content.decode())
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'input' and attrs.get('name', '').startswith('form-'):
+            self.data[attrs['name']] = attrs.get('value', '')
 
 
 class BudgetSaveTests(TestCase):
@@ -33,14 +47,24 @@ class BudgetSaveTests(TestCase):
         self.addCleanup(patcher.stop)
 
     def _load(self, url, **amounts):
+        return self._fill(self.client.get(url), **amounts)
+
+    def _fill(self, response, **amounts):
         """Returns what a browser would post after entering the amounts, by category name"""
-        formset = self.client.get(url).context['form']
-        data = {field.html_name: field.value() for field in formset.management_form}
-        for form in formset:
-            data.update({field.html_name: str(field.value()) for field in form})
-            if form['category_name'].value() in amounts:
-                data[form['amount'].html_name] = amounts[form['category_name'].value()]
+        data = FormParser(response).data
+        for i in range(int(data['form-TOTAL_FORMS'])):
+            name = data['form-{}-category_name'.format(i)]
+            if name in amounts:
+                data['form-{}-amount'.format(i)] = amounts[name]
         return data
+
+    def _without_original_amounts(self, data):
+        return {name: value for name, value in data.items() if 'original_amount' not in name}
+
+    def _set_budget(self, category, amount):
+        Budget.objects.filter(category=category, month=self.other).delete()
+        if amount:
+            Budget.objects.create(category=category, month=self.other, amount=amount)
 
     def _budgets(self):
         return sorted((b.category.name, b.month, b.amount) for b in Budget.objects.all())
@@ -167,3 +191,80 @@ class BudgetSaveTests(TestCase):
         budget = Budget.objects.create(category=self.food, month=self.other, amount=20)
         self.client.post(self.other_url, self._load(self.other_url, Food='25'))
         self.assertGreater(Budget.objects.get(pk=budget.pk).last_modified, budget.last_modified)
+
+    def test_untouched_row_does_nothing(self):
+        for language in ('en-us', 'de'):
+            self.client.defaults['HTTP_ACCEPT_LANGUAGE'] = language
+            for loaded, meanwhile in (
+                    ('1234.50', 30), ('1234.50', None), ('1234.50', '1234.50'), (None, 30), (None, None)):
+                with self.subTest(language=language, loaded=loaded, meanwhile=meanwhile):
+                    self._set_budget(self.food, loaded)
+                    self._set_budget(self.rent, None)
+                    data = self._load(self.other_url, Rent='500')
+                    self._set_budget(self.food, meanwhile)
+                    before = list(Budget.objects.values())
+                    self.assertRedirects(self.client.post(self.other_url, data), self.other_url)
+                    self.assertEqual(
+                        list(Budget.objects.filter(category=self.food).values()), before)
+                    self.assertEqual(Budget.objects.get(category=self.rent).amount, 500)
+
+    def test_changed_row_wins(self):
+        for loaded in (20, None):
+            for meanwhile in (30, None):
+                with self.subTest(loaded=loaded, meanwhile=meanwhile):
+                    self._set_budget(self.food, loaded)
+                    data = self._load(self.other_url, Food='25')
+                    self._set_budget(self.food, meanwhile)
+                    self.client.post(self.other_url, data)
+                    self.assertEqual(self._budgets(), [('Food', self.other, 25)])
+
+    def test_zero_removes_recreated_budget(self):
+        self._set_budget(self.food, 20)
+        Budget.objects.create(category=self.food, month=self.current, amount=10)
+        data = self._load(self.other_url, Food='0.00')
+        # an id is not reused as long as a newer budget exists
+        Budget.objects.create(category=self.rent, month=self.current, amount=10)
+        self._set_budget(self.food, 30)
+        self.client.post(self.other_url, data)
+        self.assertEqual(self._budgets(), [('Food', self.current, 10), ('Rent', self.current, 10)])
+
+    def test_same_amount_in_other_notation_is_untouched(self):
+        for loaded, posted in ((5, '5'), (5, '5.0'), (5, '05.00'), (None, '0.00')):
+            with self.subTest(loaded=loaded, posted=posted):
+                self._set_budget(self.food, loaded)
+                data = self._load(self.other_url, Food=posted)
+                self._set_budget(self.food, 30)
+                self.client.post(self.other_url, data)
+                self.assertEqual(self._budgets(), [('Food', self.other, 30)])
+
+    def test_original_amounts_survive_invalid_amount(self):
+        self._set_budget(self.food, 20)
+        self._set_budget(self.rent, 500)
+        pets = Category.objects.create(name='Pets')
+        data = self._load(self.other_url, Food='25', Pets='abc')
+        self._set_budget(self.food, 30)
+        self._set_budget(self.rent, 600)
+        response = self.client.post(self.other_url, data)
+        self.assertEqual(response.status_code, 200)
+        self.client.post(self.other_url, self._fill(response, Pets='7'))
+        self.assertEqual(self._budgets(), [
+            ('Food', self.other, 25), ('Pets', self.other, 7), ('Rent', self.other, 600)])
+        self.assertTrue(Budget.objects.filter(category=pets).exists())
+
+    def test_without_original_amounts(self):
+        self._set_budget(self.food, 20)
+        data = self._without_original_amounts(self._load(self.other_url, Food='25'))
+        self._set_budget(self.rent, 500)
+        self.assertRedirects(self.client.post(self.other_url, data), self.other_url)
+        self.assertEqual(self._budgets(), [('Food', self.other, 25), ('Rent', self.other, 500)])
+
+        data = self._without_original_amounts(self._load(self.other_url, Food='0'))
+        self.assertRedirects(self.client.post(self.other_url, data), self.other_url)
+        self.assertEqual(self._budgets(), [('Rent', self.other, 500)])
+
+    def test_without_original_amounts_after_invalid_amount(self):
+        data = self._without_original_amounts(self._load(self.other_url, Food='25', Rent='abc'))
+        response = self.client.post(self.other_url, data)
+        self.assertEqual(response.status_code, 200)
+        self.client.post(self.other_url, self._fill(response, Rent='500'))
+        self.assertEqual(self._budgets(), [('Food', self.other, 25), ('Rent', self.other, 500)])

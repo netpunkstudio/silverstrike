@@ -86,19 +86,25 @@ class BudgetForm(forms.Form):
     category_name = forms.CharField(max_length=64)
     spent = forms.CharField(max_length=32)
     amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    # the amount the page was loaded with, the budget may have changed since
+    original_amount = forms.DecimalField(required=False)
     left = forms.CharField(max_length=32)
     month = forms.DateField()
 
     def save(self):
-        budget_id = self.cleaned_data['budget_id']
         amount = self.cleaned_data['amount']
-        if amount == 0:
-            models.Budget.objects.filter(id=budget_id).delete()
+        original_amount = self.cleaned_data['original_amount']
+        if amount == original_amount:
             return
         # the page may be outdated: a new budget may exist by now, an existing one may be gone
-        models.Budget.objects.update_or_create(
-            category_id=self.cleaned_data['category_id'], month=self.cleaned_data['month'],
-            defaults={'amount': amount})
+        key = {'category_id': self.cleaned_data['category_id'], 'month': self.cleaned_data['month']}
+        if amount != 0:
+            models.Budget.objects.update_or_create(**key, defaults={'amount': amount})
+        elif original_amount is not None:
+            models.Budget.objects.filter(**key).delete()
+        else:
+            # without the original amount the row may be untouched, only delete what it was loaded for
+            models.Budget.objects.filter(id=self.cleaned_data['budget_id']).delete()
 
 
 BudgetFormSet = forms.formset_factory(BudgetForm, extra=0)
