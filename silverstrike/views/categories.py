@@ -14,6 +14,7 @@ from django.views import generic
 from silverstrike.forms import CategoryAssignFormset
 from silverstrike.lib import last_day_of_month, month_or_404
 from silverstrike.models import AccountType, Category, Split
+from silverstrike.views.transactions import get_simple_pair
 
 
 class CategoryIndex(LoginRequiredMixin, generic.ListView):
@@ -113,6 +114,22 @@ class InactiveCategoriesView(LoginRequiredMixin, generic.ListView):
         return super(InactiveCategoriesView, self).get_queryset().filter(active=False)
 
 
+def _categorize_mirrored_splits(assigned):
+    """
+    Both splits of a simple transaction get the same category, as if it was edited.
+    The splits of all other transactions are independent of each other.
+    """
+    transactions = defaultdict(list)
+    for split in Split.objects.filter(transaction__in=[split.transaction_id for split in assigned]):
+        transactions[split.transaction_id].append(split)
+    for split in assigned:
+        pair = get_simple_pair(transactions[split.transaction_id])
+        if pair:
+            mirrored, = [other for other in pair if other.pk != split.pk]
+            mirrored.category_id = split.category_id
+            mirrored.save(update_fields=['category', 'last_modified'])
+
+
 @login_required
 def assign_categories(request):
     # Without a total order the formset would run its own query, sorted by pk as well
@@ -125,9 +142,8 @@ def assign_categories(request):
         formset = CategoryAssignFormset(request.POST, queryset=Split.objects.filter(pk__in=ids))
         if formset.is_valid():
             with transaction.atomic():
-                for f in formset:
-                    if f.has_changed():
-                        f.save()
+                changed = [f.save() for f in formset if f.has_changed()]
+                _categorize_mirrored_splits([split for split in changed if split.category_id])
             return redirect('category_assign')
     else:
         formset = CategoryAssignFormset(queryset=queryset)

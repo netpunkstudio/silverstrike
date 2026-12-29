@@ -9,20 +9,23 @@ from silverstrike.forms import DepositForm, TransactionFormSet, TransferForm, Wi
 from silverstrike.models import AccountType, Split, Transaction
 
 
-def get_simple_split(transaction):
+def get_simple_pair(splits):
     """
-    Returns the positive split of a transaction that only moves one amount between two accounts.
-    Everything else can't be shown by the normal edit page, the result is None.
+    Returns the negative and the positive split if the splits of a transaction only move one amount
+    between two accounts. Everything else can't be shown by the normal edit page, the result is None.
     """
-    splits = list(transaction.splits.select_related('account', 'opposing_account', 'category'))
     if len(splits) != 2:
         return None
     negative, positive = sorted(splits, key=lambda split: split.amount)
     if (positive.amount > 0 and negative.amount == -positive.amount
-            and negative.account == positive.opposing_account
-            and negative.opposing_account == positive.account):
-        return positive
+            and negative.account_id == positive.opposing_account_id
+            and negative.opposing_account_id == positive.account_id):
+        return negative, positive
     return None
+
+
+def get_simple_pair_of(transaction):
+    return get_simple_pair(transaction.splits.select_related('account', 'opposing_account', 'category'))
 
 
 class TransactionDetailView(LoginRequiredMixin, generic.DetailView):
@@ -34,7 +37,7 @@ class TransactionDetailView(LoginRequiredMixin, generic.DetailView):
         context['menu'] = 'transactions'
         context['splits'] = self.object.splits.transfers_once().select_related(
             'account', 'opposing_account', 'category')
-        context['is_simple'] = get_simple_split(self.object) is not None
+        context['is_simple'] = get_simple_pair_of(self.object) is not None
         return context
 
 
@@ -113,9 +116,14 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
 
     def _redirect_to_splits(self):
         self.object = self.get_object()
-        self.transaction = get_simple_split(self.object)
-        if self.transaction is None:
+        pair = get_simple_pair_of(self.object)
+        if pair is None:
             return redirect('split_update', pk=self.object.pk)
+        negative, self.transaction = pair
+        # The splits may have different categories. Lists and reports use the one of the personal
+        # account, and the negative split of a transfer.
+        used, mirrored = pair if negative.account.is_personal else reversed(pair)
+        self.category = used.category or mirrored.category
 
     def get_initial(self):
         initial = super().get_initial()
@@ -126,7 +134,7 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
         elif self.object.transaction_type == Transaction.DEPOSIT:
             initial['src'] = self.transaction.opposing_account
         initial['amount'] = self.transaction.amount
-        initial['category'] = self.transaction.category
+        initial['category'] = self.category
         initial['value_date'] = self.transaction.date
         return initial
 
@@ -141,6 +149,11 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
             return DepositForm
         else:
             return TransferForm
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        form.offer_category(self.category)
+        return form
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -1,6 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
+from django.db.models import Q
 from django.utils.translation import gettext as _
 
 from silverstrike import importers, models
@@ -107,6 +108,15 @@ class TransactionForm(forms.ModelForm):
         account_type=models.AccountType.PERSONAL, active=True))
     dst = forms.ModelChoiceField(queryset=models.Account.objects.filter(
         account_type=models.AccountType.PERSONAL, active=True))
+
+    def offer_category(self, category):
+        """
+        Adds a category that is already in use to the choices. If it is inactive it would be missing,
+        and saving the form would remove it.
+        """
+        if category and not category.active:
+            self.fields['category'].queryset = models.Category.objects.filter(
+                Q(active=True) | Q(pk=category.pk)).order_by('name')
 
     def save(self, commit=True):
         transaction = super().save(commit)

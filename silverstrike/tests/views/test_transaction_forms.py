@@ -1,0 +1,153 @@
+from datetime import date
+
+from django.contrib.auth.models import User
+from django.db import connection
+from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from silverstrike.models import Account, AccountType, Category, Split, Transaction
+from silverstrike.tests import create_transaction
+
+
+class TransactionFormTestCase(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_user('user'))
+        self.personal = Account.objects.create(name='personal')
+        self.savings = Account.objects.create(name='savings')
+        self.shop = Account.objects.create(name='shop', account_type=AccountType.FOREIGN)
+        self.food = Category.objects.create(name='food')
+        self.rent = Category.objects.create(name='rent')
+
+    def create(self, type=Transaction.WITHDRAW, category=None):
+        src, dst = {
+            Transaction.WITHDRAW: (self.personal, self.shop),
+            Transaction.DEPOSIT: (self.shop, self.personal),
+            Transaction.TRANSFER: (self.personal, self.savings),
+        }[type]
+        return create_transaction('title', src, dst, 10, type, date(2020, 1, 1), category)
+
+    def submit_unchanged(self, url, **changes):
+        """Submits what the page shows, except for the changes"""
+        form = self.client.get(url).context['form']
+        data = {field.html_name: field.value() for field in form if field.value() is not None}
+        response = self.client.post(url, {**data, **changes})
+        self.assertEqual(response.status_code, 302, response.context and response.context['form'].errors)
+
+    def assertCategories(self, transaction, negative, positive):
+        self.assertEqual([split.category for split in transaction.splits.order_by('amount')],
+                         [negative, positive])
+
+
+class EditCategoryTests(TransactionFormTestCase):
+    def check(self, type, negative, positive, expected):
+        transaction = self.create(type)
+        transaction.splits.filter(amount__lt=0).update(category=negative)
+        transaction.splits.filter(amount__gt=0).update(category=positive)
+        url = reverse('transaction_update', args=[transaction.pk])
+        if expected:
+            self.assertContains(self.client.get(url), '<option value="{}" selected>{}</option>'.format(
+                expected.pk, expected.name), count=1, html=True)
+        self.submit_unchanged(url)
+        self.assertCategories(transaction, expected, expected)
+
+    def test_category_of_either_split_is_kept(self):
+        for type in (Transaction.WITHDRAW, Transaction.DEPOSIT, Transaction.TRANSFER):
+            for splits in ((self.food, None), (None, self.food), (self.food, self.food)):
+                with self.subTest(type=type, splits=splits):
+                    self.check(type, *splits, self.food)
+
+    def test_split_used_by_reports_wins(self):
+        self.check(Transaction.WITHDRAW, self.food, self.rent, self.food)
+        self.check(Transaction.DEPOSIT, self.food, self.rent, self.rent)
+        self.check(Transaction.TRANSFER, self.food, self.rent, self.food)
+
+    def test_no_category(self):
+        self.check(Transaction.WITHDRAW, None, None, None)
+
+    def test_category_can_be_removed(self):
+        transaction = self.create(category=self.food)
+        self.submit_unchanged(reverse('transaction_update', args=[transaction.pk]), category='')
+        self.assertCategories(transaction, None, None)
+
+    def test_inactive_category_is_kept(self):
+        Category.objects.filter(pk=self.food.pk).update(active=False)
+        self.check(Transaction.WITHDRAW, self.food, self.food, self.food)
+        self.check(Transaction.WITHDRAW, self.food, None, self.food)
+
+    def test_other_inactive_categories_are_not_offered(self):
+        Category.objects.update(active=False)
+        transaction = self.create(category=self.food)
+        url = reverse('transaction_update', args=[transaction.pk])
+        response = self.client.get(url)
+        self.assertEqual(list(response.context['form'].fields['category'].queryset), [self.food])
+        response = self.client.post(url, {
+            'title': 'title', 'src': self.personal.pk, 'dst': 'shop', 'amount': 10,
+            'date': '2020-01-01', 'category': self.rent.pk})
+        self.assertEqual(list(response.context['form'].errors), ['category'])
+        self.assertCategories(transaction, self.food, self.food)
+
+
+class AssignCategoryTests(TransactionFormTestCase):
+    def assign(self, *splits, category=None):
+        data = {'form-TOTAL_FORMS': len(splits), 'form-INITIAL_FORMS': len(splits)}
+        for i, split in enumerate(splits):
+            data['form-{}-id'.format(i)] = split.pk
+            data['form-{}-category'.format(i)] = (category or self.food).pk
+        self.assertRedirects(self.client.post(reverse('category_assign'), data), reverse('category_assign'))
+
+    def test_assigned_category_survives_an_edit(self):
+        transaction = self.create()
+        split, = self.client.get(reverse('category_assign')).context['formset'].queryset
+        self.assign(split)
+        self.assertCategories(transaction, self.food, self.food)
+        self.submit_unchanged(reverse('transaction_update', args=[transaction.pk]))
+        self.assertCategories(transaction, self.food, self.food)
+
+    def test_only_the_mirrored_split_is_changed(self):
+        other = self.create()
+        transaction = self.create()
+        self.assign(transaction.splits.get(amount__lt=0))
+        self.assertCategories(transaction, self.food, self.food)
+        self.assertCategories(other, None, None)
+
+    def test_complex_transaction(self):
+        transaction = self.create()
+        Split.objects.create(transaction=transaction, title='fee', amount=-3, date=date(2020, 1, 1),
+                             account=self.personal, opposing_account=self.shop)
+        Split.objects.create(transaction=transaction, title='fee', amount=3, date=date(2020, 1, 1),
+                             account=self.shop, opposing_account=self.personal)
+        split = transaction.splits.get(amount=-10)
+        self.assign(split)
+        self.assertEqual(list(transaction.splits.exclude(category=None)), [split])
+
+    def test_two_splits_that_do_not_mirror_each_other(self):
+        transaction = self.create()
+        transaction.splits.filter(amount__gt=0).update(amount=9)
+        self.assign(transaction.splits.get(amount__lt=0))
+        self.assertCategories(transaction, self.food, None)
+
+    def test_split_without_transaction(self):
+        split = Split.objects.create(title='alone', amount=-3, account=self.personal, opposing_account=self.shop)
+        self.assign(split)
+        split.refresh_from_db()
+        self.assertEqual(split.category, self.food)
+
+    def test_one_more_query_per_changed_row(self):
+        def count_updates(changed, unchanged):
+            splits = [self.create().splits.get(amount__lt=0) for _ in range(changed + unchanged)]
+            data = {'form-TOTAL_FORMS': len(splits), 'form-INITIAL_FORMS': len(splits)}
+            for i, split in enumerate(splits):
+                data['form-{}-id'.format(i)] = split.pk
+                data['form-{}-category'.format(i)] = self.food.pk if i < changed else ''
+            with CaptureQueriesContext(connection) as queries:
+                self.client.post(reverse('category_assign'), data)
+            # validating the formset needs a query per row
+            queries = [query['sql'] for query in queries if 'silverstrike_split' in query['sql']]
+            updates = [sql for sql in queries if sql.startswith('UPDATE')]
+            selects = len(queries) - len(updates)
+            return len(updates), selects - len(splits)
+
+        self.assertEqual(count_updates(0, 3), (0, 1))
+        self.assertEqual(count_updates(1, 3), (2, 2))
+        self.assertEqual(count_updates(4, 3), (8, 2))

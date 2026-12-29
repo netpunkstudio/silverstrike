@@ -194,7 +194,7 @@ class AssignCategoriesTests(TestCase):
 
     def test_assign(self):
         self.assertRedirects(self._post(), reverse('category_assign'))
-        self.assertEqual(list(Split.objects.exclude(category=None)), [self.splits[1]])
+        self.assertCountEqual(Split.objects.exclude(category=None), self.splits[1].transaction.splits.all())
 
     def test_invalid_ids(self):
         for value in ('x', '', '99999999', '9' * 30):
