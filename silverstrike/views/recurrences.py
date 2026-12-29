@@ -63,11 +63,11 @@ class RecurrenceTransactionCreateView(LoginRequiredMixin, generic.edit.CreateVie
     def get_initial(self):
         initial = super().get_initial()
         initial['title'] = self.recurrence.title
-        initial['source_account'] = self.recurrence.src
-        initial['destination_account'] = self.recurrence.dst
+        # the foreign account is a text field, which shows the name of the account
+        initial['src'] = self.recurrence.src
+        initial['dst'] = self.recurrence.dst
         initial['amount'] = self.recurrence.amount
         initial['date'] = self.recurrence.date
-        initial['recurrence'] = self.recurrence.pk
         initial['category'] = self.recurrence.category
         return initial
 
