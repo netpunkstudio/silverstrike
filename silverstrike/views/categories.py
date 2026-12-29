@@ -12,7 +12,7 @@ from django.urls import reverse, reverse_lazy
 from django.views import generic
 
 from silverstrike.forms import CategoryAssignFormset
-from silverstrike.lib import last_day_of_month
+from silverstrike.lib import last_day_of_month, month_or_404
 from silverstrike.models import AccountType, Category, Split
 
 
@@ -28,8 +28,10 @@ class CategoryByMonth(LoginRequiredMixin, generic.TemplateView):
     template_name = 'silverstrike/category_by_month.html'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
         if 'month' in kwargs:
-            self.month = date(kwargs.pop('year'), kwargs.pop('month'), 1)
+            self.month = month_or_404(kwargs.pop('year'), kwargs.pop('month'))
         else:
             self.month = date.today().replace(day=1)
         return super(CategoryByMonth, self).dispatch(request, *args, **kwargs)
@@ -139,8 +141,10 @@ class CategoryDetailView(LoginRequiredMixin, generic.DetailView):
     context_object_name = 'category'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
         if 'month' in kwargs:
-            self.current_month = date(kwargs.pop('year'), kwargs.pop('month'), 1)
+            self.current_month = month_or_404(kwargs.pop('year'), kwargs.pop('month'))
         else:
             self.current_month = date.today().replace(day=1)
         return super(CategoryDetailView, self).dispatch(request, *args, **kwargs)

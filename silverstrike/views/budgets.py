@@ -10,7 +10,7 @@ from django.utils.dateparse import parse_date
 from django.views import generic
 
 from silverstrike.forms import BudgetFormSet
-from silverstrike.lib import last_day_of_month
+from silverstrike.lib import last_day_of_month, month_or_404
 from silverstrike.models import Budget, Category, Split
 
 
@@ -20,8 +20,10 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
     form_class = BudgetFormSet
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
         if 'month' in kwargs:
-            self.month = date(kwargs.pop('year'), kwargs.pop('month'), 1)
+            self.month = month_or_404(kwargs.pop('year'), kwargs.pop('month'))
         else:
             self.month = self._posted_month() or date.today().replace(day=1)
         return super(BudgetIndex, self).dispatch(request, *args, **kwargs)
@@ -32,7 +34,7 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
             month = parse_date(self.request.POST.get('form-0-month', ''))
         except ValueError:
             return None
-        return month and month.replace(day=1)
+        return month and month_or_404(month.year, month.month)
 
     def get_success_url(self):
         if 'month' not in self.kwargs and self.month == date.today().replace(day=1):
