@@ -26,7 +26,7 @@ class ReccurrenceSetNextOccurence(LoginRequiredMixin, generic.View):
             old = r.date
             if not r.last_date:
                 continue
-            while r.last_date >= r.date:
+            while r.last_date >= r.date and r.date < date.max:
                 r.date = r.update_date()
             if old != r.date:
                 r.save()

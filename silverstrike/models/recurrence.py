@@ -1,7 +1,9 @@
+from calendar import monthrange
 from datetime import date
 
 from dateutil.relativedelta import relativedelta
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -59,7 +61,8 @@ class RecurringTransaction(models.Model):
 
     title = models.CharField(max_length=64)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
-    usual_month_day = models.PositiveIntegerField(default=0)
+    usual_month_day = models.PositiveIntegerField(
+        default=0, validators=[MinValueValidator(0), MaxValueValidator(31)])
     date = models.DateField()
     src = models.ForeignKey(Account, models.CASCADE)
     dst = models.ForeignKey(Account, models.CASCADE,
@@ -69,7 +72,8 @@ class RecurringTransaction(models.Model):
     category = models.ForeignKey(Category, models.SET_NULL, null=True, blank=True)
     last_modified = models.DateTimeField(auto_now=True)
 
-    multiplier = models.PositiveIntegerField(default=1)
+    multiplier = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1), MaxValueValidator(1000)])
     weekend_handling = models.IntegerField(default=SAME_DAY, choices=WEEKEND_SKIPPING)
 
     def __str__(self):
@@ -86,6 +90,8 @@ class RecurringTransaction(models.Model):
         """
         Calculates the date to the next occurence and optionally saves it.
         It uses the usual_month_day if set for setting the correct day in a monthly recurrence
+
+        The new date is always later, or the last possible date if there is no later one.
         """
         delta = None
         if not date:
@@ -104,29 +110,37 @@ class RecurringTransaction(models.Model):
             delta = relativedelta(days=1)
         else:
             return
-        delta *= self.multiplier
+        # existing rows may have a multiplier of 0, which would never advance the date
+        delta *= max(self.multiplier, 1)
+        try:
+            date = self._get_next_date(date, delta)
+        except (OverflowError, ValueError):
+            # after the year 9999
+            date = date.max
+        if save:
+            self.date = date
+            self.save()
+        return date
+
+    def _get_next_date(self, start, delta):
+        day = start
         while True:
-            date += delta
-            if self.usual_month_day > 0 and self.interval not in [self.WEEKLY, self.DAILY]:
-                day = self.usual_month_day
-                while True:
-                    try:
-                        date = date.replace(day=day)
-                        break
-                    except ValueError:
-                        day -= 1
-                        pass
-            if date.weekday() > 4 and self.interval not in [self.WEEKLY, self.DAILY]:
+            day += delta
+            if self.interval in [self.WEEKLY, self.DAILY]:
+                return day
+            if self.usual_month_day > 0:
+                day = day.replace(day=min(self.usual_month_day, monthrange(day.year, day.month)[1]))
+            result = day
+            if day.weekday() > 4:
                 if self.weekend_handling == self.SKIP:
                     continue
                 elif self.weekend_handling == self.NEXT_WEEKDAY:
-                    date += relativedelta(days=7 - date.weekday())
+                    result += relativedelta(days=7 - day.weekday())
                 elif self.weekend_handling == self.PREVIOUS_WEEKDAY:
-                    date -= relativedelta(days=date.weekday() - 4)
-            if save:
-                self.date = date
-                self.save()
-            return date
+                    result -= relativedelta(days=day.weekday() - 4)
+            # the previous weekday of the 1st may be the date in the previous month we started from
+            if result > start:
+                return result
 
     @property
     def is_disabled(self):
@@ -160,19 +174,3 @@ class RecurringTransaction(models.Model):
         if not average:
             return '—'
         return round(average, 2)
-
-    @classmethod
-    def outstanding_transaction_sum(cls):
-        from .lib import last_day_of_month
-        outstanding = 0
-        dend = last_day_of_month(date.today())
-        transactions = cls.objects.due_in_month().exclude(
-            transaction_type=Transaction.TRANSFER)
-        for t in transactions:
-            while t.date <= dend:
-                if t.transaction_type == Transaction.WITHDRAW:
-                    outstanding -= t.amount
-                else:
-                    outstanding += t.amount
-                t.update_date()
-        return outstanding

@@ -229,9 +229,6 @@ class RecurringTransactionSerializer(serializers.ModelSerializer):
         read_only_fields = ('last_modified',)
         extra_kwargs = {
             'amount': {'min_value': 0},
-            # the next date can't be calculated with other values
-            'multiplier': {'min_value': 1},
-            'usual_month_day': {'max_value': 31},
             # depends on the accounts
             'transaction_type': {'required': False},
         }

@@ -114,10 +114,6 @@ class RecurrenceTests(TestCase):
         self.recurrence.save()
         self.assertEqual(self.recurrence.average_amount, sum([i * 10 for i in range(1, 11)]) / 10)
 
-    def test_outstanding_sum(self):
-        # TODO add a test
-        pass
-
     def test_due_in_month_queryset(self):
         # TODO add a test
         pass

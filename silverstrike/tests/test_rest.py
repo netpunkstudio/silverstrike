@@ -324,7 +324,8 @@ class RecurrenceTests(RestTestCase):
 
     def test_bad_input(self):
         pk = self.request('post', 'recurrences/', self.payload, 201)['id']
-        for field, value in (('interval', 9), ('interval', None), ('multiplier', 0), ('multiplier', 10 ** 30),
+        for field, value in (('interval', 9), ('interval', None), ('multiplier', 0), ('multiplier', 1001),
+                             ('multiplier', 10 ** 30),
                              ('usual_month_day', 32), ('usual_month_day', -1), ('weekend_handling', 7),
                              ('amount', -1), ('amount', 10 ** 9), ('src', 99999), ('src', self.other_shop.pk),
                              ('dst', self.personal.pk), ('dst', self.system.pk), ('category', 99999),
