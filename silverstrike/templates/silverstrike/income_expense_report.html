@@ -1,5 +1,6 @@
 {% extends 'silverstrike/base.html' %}
 {% load i18n %}
+{% load l10n %}
 {% load static %}
 
 {% block content %}
@@ -49,7 +50,7 @@ var barChartData = {
                 stack: 'Stack 0',
                 data: [
                     {% for row in result %}
-                    {{ row.income }},
+                    {{ row.income|unlocalize }},
                     {% endfor %}
                 ]
             }, {
@@ -58,7 +59,7 @@ var barChartData = {
                 stack: 'Stack 0',
                 data: [
                     {% for row in result %}
-                    {{ row.expense }},
+                    {{ row.expense|unlocalize }},
                     {% endfor %}
                 ]
             }, {
@@ -67,7 +68,7 @@ var barChartData = {
                 stack: 'Stack 1',
                 data: [
                     {% for row in result %}
-                    {{ row.total }},
+                    {{ row.total|unlocalize }},
                     {% endfor %}
                 ]
             }]

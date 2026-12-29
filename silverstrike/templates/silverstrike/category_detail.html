@@ -1,5 +1,6 @@
 {% extends 'silverstrike/base.html' %}
 {% load i18n %}
+{% load l10n %}
 {% load static %}
 
 {% block content_header %}
@@ -130,7 +131,7 @@
               backgroundColor: colors,
               data: [
                 {% for account, spent in account_spending.items %}
-                {{ spent }},
+                {{ spent|unlocalize }},
                 {% endfor %}
       ]
           }]
@@ -156,7 +157,7 @@
               backgroundColor: colors,
               data: [
                 {% for account, spent in destination_spending.items %}
-                {{ spent }},
+                {{ spent|unlocalize }},
                 {% endfor %}
       ]
           }]
@@ -183,7 +184,7 @@
 
           datasets: [{
               backgroundColor: colors[0],
-              data: [{{ sum_two_months_ago }}, {{ sum_last_month }}, {{ sum_this_month }}]
+              data: [{{ sum_two_months_ago|unlocalize }}, {{ sum_last_month|unlocalize }}, {{ sum_this_month|unlocalize }}]
           }]
       }
   });
