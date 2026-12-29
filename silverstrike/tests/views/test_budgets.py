@@ -2,6 +2,7 @@ from datetime import date
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 
@@ -125,6 +126,27 @@ class BudgetSaveTests(TestCase):
                 self.assertEqual(self._budgets(), expected)
                 Budget.objects.all().delete()
                 Budget.objects.create(category=self.food, month=self.other, amount=20)
+
+    def test_category_removed_meanwhile(self):
+        for existing in (False, True):
+            for amount in ('0', '25'):
+                with self.subTest(existing=existing, amount=amount):
+                    removed = Category.objects.create(name='Removed')
+                    if existing:
+                        Budget.objects.create(category=removed, month=self.other, amount=20)
+                    data = self._load(self.other_url, Removed=amount, Rent='500')
+                    removed.delete()
+                    self.assertRedirects(self.client.post(self.other_url, data), self.other_url)
+                    # the database only checks foreign keys at the end of the transaction
+                    connection.check_constraints()
+                    self.assertEqual(self._budgets(), [('Rent', self.other, 500)])
+                    Budget.objects.all().delete()
+
+    def test_untouched_row_keeps_budget_created_meanwhile(self):
+        data = self._load(self.other_url, Rent='500')
+        Budget.objects.create(category=self.food, month=self.other, amount=20)
+        self.client.post(self.other_url, data)
+        self.assertEqual(self._budgets(), [('Food', self.other, 20), ('Rent', self.other, 500)])
 
     def test_budget_created_by_simultaneous_save(self):
         data = self._load(self.other_url, Food='25', Rent='500')

@@ -91,6 +91,9 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
     def form_valid(self, form):
         # a single commit is a lot faster than one for every budget
         with transaction.atomic():
+            # categories may have been deleted since the page was loaded
+            categories = set(Category.objects.values_list('id', flat=True))
             for f in form:
-                f.save()
+                if f.cleaned_data['category_id'] in categories:
+                    f.save()
         return super(BudgetIndex, self).form_valid(form)
