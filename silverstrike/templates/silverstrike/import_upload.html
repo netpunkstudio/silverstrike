@@ -23,6 +23,7 @@
         <label class="text-right col-sm-2" for="{{ form.file.id_for_label }}">{{ form.file.label }}</label>
         <div class="col-sm-8">
           {{ form.file }}
+          {{ form.file.errors }}
         </div>
       </div>
       {% for field in form %}

@@ -1,10 +1,15 @@
 import csv
 import json
-from datetime import date
+from collections import Counter, defaultdict
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction as db_transaction
+from django.db.models import Q
 from django.http import HttpResponse, HttpResponseRedirect
 from django.urls import reverse
+from django.utils.dateparse import parse_date
+from django.utils.translation import gettext as _
 from django.views import generic
 
 from silverstrike import forms
@@ -39,6 +44,19 @@ class ImportUploadView(LoginRequiredMixin, generic.edit.CreateView):
 
     def form_valid(self, form):
         self.object = form.save()
+        error = None
+        try:
+            importer = importers.IMPORTERS[int(self.object.importer)]
+            if not importer.import_transactions(self.object.file.path):
+                error = _('No transactions were found in this file. Is the right importer selected?')
+        except ValueError as e:
+            error = str(e)
+        if error:
+            self.object.file.delete(save=False)
+            self.object.delete()
+            self.object = None
+            form.add_error('file', error)
+            return self.form_invalid(form)
         return HttpResponseRedirect(
             reverse('import_process', args=[self.object.pk]))
 
@@ -51,7 +69,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
         file = models.ImportFile.objects.get(uuid=self.kwargs['uuid'])
         importer = file.importer
         iban_accounts = dict()
-        names = dict()
+        names = defaultdict(set)
         for a in models.Account.objects.all():
             try:
                 for iban in json.loads(a.import_ibans):
@@ -60,65 +78,95 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                 pass
             try:
                 for name in json.loads(a.import_names):
-                    if name in names and names[name] != a:
-                        del names[name]
-                        continue
-                    names[name] = a
+                    names[name].add(a)
             except json.decoder.JSONDecodeError:
                 pass
         context['data'] = importers.IMPORTERS[importer].import_transactions(file.file.path)
-        max_date = date(1970, 1, 1)
-        min_date = date(3000, 1, 1)
         for datum in context['data']:
-            if datum.book_date < min_date:
-                min_date = datum.book_date
-            if datum.book_date > max_date:
-                max_date = datum.book_date
+            candidates = names.get(datum.account, set())
             if datum.iban and datum.iban in iban_accounts:
                 datum.suggested_account = iban_accounts[datum.iban]
-            elif datum.account in names:
-                datum.suggested_account = names[datum.account]
-
-        # duplicate detection
-        transactions = set()
-        for t in models.Transaction.objects.date_range(min_date, max_date):
-            if t.is_transfer:
-                transactions.add('{}-{}-{}'.format(t.src_id, t.date, t.amount))
-                transactions.add('{}-{}-{}'.format(t.dst_id, t.date, t.amount))
-            elif t.is_deposit:
-                transactions.add('{}-{}-{}'.format(t.src_id, t.date, t.amount))
-            elif t.is_withdraw:
-                transactions.add('{}-{}-{}'.format(t.dst_id, t.date, t.amount))
-        for datum in context['data']:
-            if hasattr(datum, 'suggested_account') and '{}-{}-{:.2f}'.format(
-                    datum.suggested_account.id, datum.book_date, abs(datum.amount)) in transactions:
-                datum.ignore = True
+                candidates = candidates | {datum.suggested_account}
+            elif len(candidates) == 1:
+                datum.suggested_account = next(iter(candidates))
+            datum.candidate_ids = {a.id for a in candidates}
+        self._flag_duplicates(file, context['data'])
+        # rows with an edited date can't be recognized by comparing transactions
+        for i in self.request.session.get(self._session_key(file), []):
+            context['data'][i].ignore = True
 
         context['recurrences'] = models.RecurringTransaction.objects.exclude(
             interval=models.RecurringTransaction.DISABLED).order_by('title')
         return context
 
+    @staticmethod
+    def _session_key(file):
+        return 'imported-rows-{}'.format(file.pk)
+
+    @staticmethod
+    def _flag_duplicates(file, data):
+        """
+        Every existing transaction accounts for one row only, so a second identical
+        purchase on the same day is still imported.
+        """
+        if not data:
+            return
+        dates = [datum.transaction_date for datum in data]
+        existing = Counter()
+        for t in models.Transaction.objects.date_range(min(dates), max(dates)).filter(
+                Q(src_id=file.account_id) | Q(dst_id=file.account_id)):
+            if t.src_id == file.account_id:
+                existing[(t.dst_id, t.date, '{:.2f}'.format(-t.amount))] += 1
+            else:
+                existing[(t.src_id, t.date, '{:.2f}'.format(t.amount))] += 1
+        for datum in data:
+            for account_id in datum.candidate_ids:
+                key = (account_id, datum.transaction_date, '{:.2f}'.format(datum.amount))
+                if existing[key] > 0:
+                    existing[key] -= 1
+                    datum.ignore = True
+                    break
+
+    @staticmethod
+    def _get_account(name):
+        # names are only unique per account type
+        account = models.Account.objects.filter(name=name).exclude(
+            account_type=models.AccountType.SYSTEM).order_by('account_type').first()
+        return account or models.Account.objects.create(
+            name=name, account_type=models.AccountType.FOREIGN)
+
+    # all or nothing: a failure must not leave half of the statement imported.
+    # This is also a lot faster than committing every single row.
+    @db_transaction.atomic
     def post(self, request, *args, **kwargs):
         file = models.ImportFile.objects.get(uuid=self.kwargs['uuid'])
         importer = file.importer
         data = importers.IMPORTERS[importer].import_transactions(file.file.path)
+        accounts = dict()
+        splits = []
+        imported = []
+        skipped = 0
         for i in range(len(data)):
-            title = request.POST.get('title-{}'.format(i), '')
-            account = request.POST.get('account-{}'.format(i), '')
+            title = request.POST.get('title-{}'.format(i), '').strip()[:64]
+            account = request.POST.get('account-{}'.format(i), '').strip()[:64]
             recurrence = int(request.POST.get('recurrence-{}'.format(i), '-1'))
             ignore = request.POST.get('ignore-{}'.format(i), '')
             book_date = data[i].book_date
-            date = data[i].transaction_date
-            if not (title and account) or ignore:
-                continue
             amount = float(data[i].amount)
-            if amount == 0:
+            if ignore or amount == 0:
                 continue
-            account, _ = models.Account.objects.get_or_create(
-                name=account,
-                defaults={'account_type': models.AccountType.FOREIGN})
+            try:
+                date = parse_date(request.POST.get('date-{}'.format(i)) or data[i].transaction_date.isoformat())
+            except ValueError:
+                date = None
+            if not (title and account and date):
+                skipped += 1
+                continue
+            if account not in accounts:
+                accounts[account] = self._get_account(account)
+            account = accounts[account]
             _update_account(account, data[i])
-            if not account.iban and hasattr(data[i], 'iban'):
+            if data[i].iban and not account.iban:
                 account.iban = data[i].iban
                 account.save()
             transaction = models.Transaction()
@@ -147,22 +195,35 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                 transaction.recurrence_id = recurrence
             transaction.save()
 
-            models.Split.objects.create(
+            splits.append(models.Split(
                 title=title,
                 amount=amount,
                 date=book_date,
                 transaction=transaction,
                 account_id=file.account_id,
                 opposing_account=account
-                )
-            models.Split.objects.create(
+                ))
+            splits.append(models.Split(
                 title=title,
                 amount=-amount,
                 date=date,
                 transaction=transaction,
                 account=account,
                 opposing_account_id=file.account_id
-                )
+                ))
+            imported.append(i)
+        models.Split.objects.bulk_create(splits)
+        messages.success(request, _('%(count)d transactions imported.') % {'count': len(imported)})
+        session_key = self._session_key(file)
+        if skipped:
+            request.session[session_key] = request.session.get(session_key, []) + imported
+            messages.warning(request, _(
+                '%(count)d transactions were NOT imported because the account, title '
+                'or a valid date is missing. '
+                'Fill them in below and import again; rows that are already imported are '
+                'marked as ignored.') % {'count': skipped})
+            return HttpResponseRedirect(reverse('import_process', args=[file.pk]))
+        request.session.pop(session_key, None)
         return HttpResponseRedirect('/')
 
 

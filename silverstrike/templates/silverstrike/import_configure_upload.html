@@ -17,7 +17,7 @@
         <div class="box-header with-border">
             <h3 class="box-title">{% trans 'Import statements' %}</h3>
         </div>
-        <form method="post">
+        <form method="post" id="import-form">
             {% csrf_token %}
             <div class="box-body table-responsive no-padding">
                 <table class="table table-responsive">
@@ -52,7 +52,7 @@
                         </select>
                     </td>
                     <td>{{ datum.amount }}</td>
-                    <td><input type="checkbox" name="ignore-{{forloop.counter0}}" {% if datum.ignore %}checked="true"{% endif %}"></td>   
+                    <td><input type="checkbox" name="ignore-{{forloop.counter0}}" {% if datum.ignore %}checked="true"{% endif %}></td>
                 </tr>
                 {% endfor %}
                 </table>
@@ -70,6 +70,10 @@
 
 <script>
 $(function() {
+  // a second click would import everything twice
+  $('#import-form').on('submit', function () {
+    $(this).find('button[type=submit]').prop('disabled', true);
+  });
   $.getJSON('{% url 'api_accounts' 'all' %}').done(function (data) {
       $('.account-input').typeahead({source: data});
   });

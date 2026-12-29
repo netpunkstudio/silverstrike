@@ -151,6 +151,10 @@ ACCOUNT_ADAPTER = 'silverstrike.signupadapter.SignupDisabledAdapter'
 
 # APPEND_SLASH = False
 
+# The import form submits several fields per transaction. Django's default of 1000
+# rejects statements with 250 or more rows.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 50000
+
 REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated'

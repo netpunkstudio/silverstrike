@@ -1,0 +1,155 @@
+import shutil
+import tempfile
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings, TestCase
+from django.urls import reverse
+
+from silverstrike import importers
+from silverstrike.models import Account, AccountType, ImportFile, Split, Transaction
+
+CARD_HEADER = 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n'
+CHECKING_HEADER = 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n'
+
+
+class ChaseImportViewTests(TestCase):
+    def setUp(self):
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media)
+        settings = override_settings(MEDIA_ROOT=media)
+        settings.enable()
+        self.addCleanup(settings.disable)
+        self.client.force_login(User.objects.create_user('test'))
+        self.account = Account.objects.create(name='Chase')
+
+    def upload(self, content):
+        return self.client.post(reverse('import_upload'), {
+            'file': SimpleUploadedFile('chase.csv', content.encode()),
+            'account': self.account.id,
+            'importer': importers.IMPORTERS.index(importers.chase)})
+
+    def rows(self, url):
+        return self.client.get(url).context['data']
+
+    def form_data(self, rows):
+        data = {}
+        for i, row in enumerate(rows):
+            data['date-{}'.format(i)] = row.transaction_date.isoformat()
+            data['title-{}'.format(i)] = row.account
+            data['account-{}'.format(i)] = row.account
+            data['recurrence-{}'.format(i)] = '-1'
+        return data
+
+    def test_card_statement(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        response = self.client.post(url, self.form_data(self.rows(url)))
+        self.assertRedirects(response, '/', fetch_redirect_response=False)
+        transaction = Transaction.objects.get()
+        self.assertEqual(transaction.transaction_type, Transaction.WITHDRAW)
+        self.assertEqual(str(transaction.date), '2025-01-30')
+        self.assertEqual(str(Split.objects.get(account=self.account).amount), '-5.25')
+        self.assertEqual(str(Split.objects.exclude(account=self.account).get().amount), '5.25')
+
+    def test_checking_statement(self):
+        # checking exports have a trailing comma, i.e. one field more than the header
+        url = self.upload(CHECKING_HEADER + 'DEBIT,02/01/2025,RENT,"-1,200.00",ACH_DEBIT,55.00,,\n'
+                          'CREDIT,02/02/2025,SALARY,2000.00,ACH_CREDIT, ,,\n').url
+        self.assertEqual([(r.account, r.amount) for r in self.rows(url)],
+                         [('RENT', -1200), ('SALARY', 2000)])
+
+    def test_byte_order_mark(self):
+        url = self.upload('\ufeff' + CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        self.assertEqual(len(self.rows(url)), 1)
+
+    def test_large_statement(self):
+        url = self.upload(CARD_HEADER + ''.join(
+            '01/30/2025,02/01/2025,SHOP,Food,Sale,-{}.00,\n'.format(i + 1) for i in range(300))).url
+        self.client.post(url, self.form_data(self.rows(url)))
+        self.assertEqual(Transaction.objects.count(), 300)
+        self.assertEqual(Split.objects.count(), 600)
+
+    def test_unreadable_uploads_are_rejected(self):
+        for content in ('a,b,c,d,e,f\n1,2,3,4,5,6\n',
+                        CARD_HEADER,
+                        CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,oops,\n'):
+            response = self.upload(content)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, 'errorlist')
+            self.assertFalse(ImportFile.objects.exists())
+
+    def test_duplicates(self):
+        row = '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n'
+        url = self.upload(CARD_HEADER + row).url
+        self.client.post(url, self.form_data(self.rows(url)))
+        # one row is known, the second identical purchase and the refund are new
+        url = self.upload(CARD_HEADER + row + row + row.replace('-5.25', '5.25')).url
+        self.assertEqual([getattr(r, 'ignore', False) for r in self.rows(url)], [True, False, False])
+
+    def test_duplicates_only_consider_the_imported_account(self):
+        content = CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n'
+        url = self.upload(content).url
+        self.client.post(url, self.form_data(self.rows(url)))
+        self.account = Account.objects.create(name='Other card')
+        self.assertFalse(hasattr(self.rows(self.upload(content).url)[0], 'ignore'))
+
+    def test_incomplete_rows_are_reported(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n'
+                          '01/30/2025,02/01/2025,CAFE,Food,Sale,-3.00,\n').url
+        data = self.form_data(self.rows(url))
+        data['account-1'] = ''
+        response = self.client.post(url, data)
+        self.assertRedirects(response, url, fetch_redirect_response=False)
+        response = self.client.get(url)
+        self.assertContains(response, '1 transactions were NOT imported')
+        self.assertEqual([getattr(r, 'ignore', False) for r in response.context['data']], [True, False])
+
+    def test_edited_date(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        data = self.form_data(self.rows(url))
+        data['date-0'] = '2025-01-15'
+        self.client.post(url, data)
+        self.assertEqual(str(Transaction.objects.get().date), '2025-01-15')
+        self.assertEqual(str(Split.objects.get(account=self.account).date), '2025-02-01')
+        self.assertEqual(str(Split.objects.exclude(account=self.account).get().date), '2025-01-15')
+
+    def test_cleared_date_uses_statement_date(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        data = self.form_data(self.rows(url))
+        data['date-0'] = ''
+        self.client.post(url, data)
+        self.assertEqual(str(Transaction.objects.get().date), '2025-01-30')
+
+    def test_invalid_date_is_reported(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        for value in ('2025-02-31', 'nonsense'):
+            data = self.form_data(self.rows(url))
+            data['date-0'] = value
+            self.assertRedirects(self.client.post(url, data), url, fetch_redirect_response=False)
+            self.assertFalse(Transaction.objects.exists())
+
+    def test_edited_rows_stay_ignored_after_partial_import(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n'
+                          '01/30/2025,02/01/2025,CAFE,Food,Sale,-3.00,\n').url
+        data = self.form_data(self.rows(url))
+        data['date-0'] = '2025-01-15'
+        data['account-1'] = ''
+        self.client.post(url, data)
+        self.assertEqual([getattr(r, 'ignore', False) for r in self.rows(url)], [True, False])
+
+    def test_failure_imports_nothing(self):
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        data = self.form_data(self.rows(url))
+        with mock.patch.object(Split.objects, 'bulk_create', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.client.post(url, data)
+        self.assertFalse(Transaction.objects.exists())
+        self.assertFalse(Account.objects.filter(name='SHOP').exists())
+
+    def test_name_shared_by_personal_and_foreign_account(self):
+        Account.objects.create(name='SHOP', account_type=AccountType.FOREIGN)
+        personal = Account.objects.create(name='SHOP')
+        url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
+        self.client.post(url, self.form_data(self.rows(url)))
+        self.assertEqual(Transaction.objects.get().dst, personal)
