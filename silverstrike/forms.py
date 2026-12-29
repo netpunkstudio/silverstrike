@@ -207,6 +207,12 @@ class RecurringTransactionForm(forms.ModelForm):
         fields = ['title', 'date', 'amount', 'src', 'dst', 'category',
                   'interval', 'multiplier', 'weekend_handling', 'usual_month_day']
 
+    # inactive accounts are included, an existing recurrence may use one
+    src = forms.ModelChoiceField(queryset=models.Account.objects.exclude(
+        account_type=models.AccountType.SYSTEM))
+    dst = forms.ModelChoiceField(queryset=models.Account.objects.exclude(
+        account_type=models.AccountType.SYSTEM))
+
     def clean_amount(self):
         amount = self.cleaned_data['amount']
         if amount < 0:
@@ -219,6 +225,11 @@ class RecurringTransactionForm(forms.ModelForm):
         dst = self.cleaned_data.get('dst')
         if not src or not dst:
             # they have their own errors
+            return
+        if src == dst:
+            error = _('source and destination account have to be different')
+            self.add_error('src', error)
+            self.add_error('dst', error)
             return
         if src.account_type == models.AccountType.PERSONAL:
             if dst.account_type == models.AccountType.PERSONAL:

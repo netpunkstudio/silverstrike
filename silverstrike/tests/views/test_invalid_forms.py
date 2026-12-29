@@ -105,7 +105,9 @@ class InvalidRecurrenceTests(InvalidFormTestCase):
                 with self.subTest(field=field, value=value):
                     self.assertErrors(url, dict(data, **{field: value}), field)
         self.assertErrors(url, {'title': 'entered title'}, *(set(data) - {'title'}))
-        self.assertErrors(url, dict(data, src=self.foreign.pk), '__all__')
+        self.assertErrors(url, dict(data, src=self.foreign.pk), 'src', 'dst')
+        other = Account.objects.create(name='other', account_type=AccountType.FOREIGN)
+        self.assertErrors(url, dict(data, src=other.pk), '__all__')
         self.assertFalse(RecurringTransaction.objects.exists())
 
 

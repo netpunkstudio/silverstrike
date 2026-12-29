@@ -66,3 +66,66 @@ class CreateTransactionTests(RecurrenceViewTestCase):
 
     def test_transfer(self):
         self.check(self.personal, self.savings, Transaction.TRANSFER)
+
+
+class RecurrenceAccountTests(RecurrenceViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.system, _ = Account.objects.get_or_create(
+            account_type=AccountType.SYSTEM, defaults={'name': 'System'})
+        self.recurrence = self.create(self.personal, self.foreign, Transaction.WITHDRAW)
+        self.update_url = reverse('recurrence_update', args=[self.recurrence.pk])
+
+    def data(self, **kwargs):
+        return {'title': 'rent', 'date': '2019-01-31', 'amount': '10.00', 'src': self.personal.pk,
+                'dst': self.foreign.pk, 'interval': RecurringTransaction.MONTHLY, 'multiplier': 1,
+                'weekend_handling': RecurringTransaction.SKIP, 'usual_month_day': 31, **kwargs}
+
+    def assertRejected(self, message, *fields, **values):
+        for url in (reverse('recurrence_create'), self.update_url):
+            with self.subTest(url=url, **values):
+                response = self.client.post(url, self.data(**values))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(set(response.context['form'].errors), set(fields))
+                self.assertContains(response, message, count=len(fields))
+        recurrence = RecurringTransaction.objects.get()
+        self.assertEqual((recurrence.src, recurrence.dst), (self.personal, self.foreign))
+
+    def test_same_account(self):
+        for account in (self.personal, self.foreign):
+            self.assertRejected('source and destination account have to be different', 'src', 'dst',
+                                src=account.pk, dst=account.pk)
+
+    def test_system_account(self):
+        message = 'That choice is not one of the available choices'
+        self.assertRejected(message, 'src', src=self.system.pk)
+        self.assertRejected(message, 'dst', dst=self.system.pk)
+        self.assertRejected(message, 'src', 'dst', src=self.system.pk, dst=self.system.pk)
+
+    def test_system_account_is_not_offered(self):
+        for url in (reverse('recurrence_create'), self.update_url):
+            form = self.client.get(url).context['form']
+            for field in ('src', 'dst'):
+                self.assertCountEqual(form.fields[field].queryset, [self.personal, self.savings, self.foreign])
+
+    def test_two_foreign_accounts(self):
+        other = Account.objects.create(name='other', account_type=AccountType.FOREIGN)
+        self.assertRejected('between two foreign accounts', '__all__', src=other.pk)
+
+    def test_update_with_inactive_account(self):
+        Account.objects.update(active=False)
+        self.assertContains(self.client.get(self.update_url), '<option value="{}" selected>personal</option>'.format(
+            self.personal.pk), html=True)
+        self.assertRedirects(self.client.post(self.update_url, self.data(title='new')), reverse('recurrences'))
+        self.recurrence.refresh_from_db()
+        self.assertEqual((self.recurrence.title, self.recurrence.src, self.recurrence.dst),
+                         ('new', self.personal, self.foreign))
+
+    def test_type_follows_accounts(self):
+        for src, dst, transaction_type in ((self.personal, self.savings, Transaction.TRANSFER),
+                                           (self.foreign, self.personal, Transaction.DEPOSIT),
+                                           (self.personal, self.foreign, Transaction.WITHDRAW)):
+            self.assertRedirects(self.client.post(self.update_url, self.data(src=src.pk, dst=dst.pk)),
+                                 reverse('recurrences'))
+            self.recurrence.refresh_from_db()
+            self.assertEqual(self.recurrence.transaction_type, transaction_type)
