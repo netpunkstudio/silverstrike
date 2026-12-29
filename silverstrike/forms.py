@@ -48,6 +48,26 @@ class AccountCreateForm(forms.ModelForm):
         return account
 
 
+class AccountUpdateForm(forms.ModelForm):
+    class Meta:
+        model = models.Account
+        fields = ['name', 'active', 'show_on_dashboard']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.is_personal:
+            del self.fields['active']
+            del self.fields['show_on_dashboard']
+
+    def clean_name(self):
+        # the account type is not part of the form, so the model's unique check is skipped
+        name = self.cleaned_data['name']
+        if models.Account.objects.filter(
+                name=name, account_type=self.instance.account_type).exclude(pk=self.instance.pk).exists():
+            raise ValidationError(_('An account with this name already exists'))
+        return name
+
+
 class BudgetForm(forms.Form):
     budget_id = forms.IntegerField()
     category_id = forms.IntegerField()

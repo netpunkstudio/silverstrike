@@ -7,7 +7,7 @@ from django.urls import reverse_lazy
 from django.utils.translation import gettext as _
 from django.views import generic
 
-from silverstrike.forms import AccountCreateForm, ForeignAccountForm, ReconcilationForm
+from silverstrike.forms import AccountCreateForm, AccountUpdateForm, ForeignAccountForm, ReconcilationForm
 from silverstrike.models import Account, AccountType, Split, Transaction
 
 
@@ -35,7 +35,7 @@ class ForeignAccountCreate(LoginRequiredMixin, generic.edit.CreateView):
 
 class AccountUpdate(LoginRequiredMixin, generic.edit.UpdateView):
     model = Account
-    fields = ['name', 'active', 'show_on_dashboard']
+    form_class = AccountUpdateForm
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -48,11 +48,6 @@ class AccountUpdate(LoginRequiredMixin, generic.edit.UpdateView):
         if self.object.account_type == AccountType.SYSTEM:
             return HttpResponse(_('You are not allowed to edit this account'), status=403)
         return generic.edit.ProcessFormView.get(self, request, *args, **kwargs)
-
-    def get_form_class(self):
-        if self.object.account_type != AccountType.PERSONAL:
-            self.fields = ['name']
-        return super(AccountUpdate, self).get_form_class()
 
 
 class AccountDelete(LoginRequiredMixin, generic.edit.DeleteView):
