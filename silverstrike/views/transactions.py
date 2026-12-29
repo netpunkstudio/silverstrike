@@ -1,6 +1,7 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
 from django.http import HttpResponseRedirect
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.views import generic
 
 from silverstrike.forms import DepositForm, TransactionFormSet, TransferForm, WithdrawForm
@@ -119,58 +120,37 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
         return context
 
 
-class SplitCreate(LoginRequiredMixin, generic.edit.CreateView):
+class SplitFormMixin:
     model = Transaction
     template_name = 'silverstrike/transaction_split_form.html'
     formset_class = TransactionFormSet
     fields = '__all__'
 
-    def get_context_data(self, **kwargs):
-        context = super(SplitCreate, self).get_context_data(**kwargs)
-        context['formset'] = self.formset_class()
-        return context
-
-    def post(self, request, *args, **kwargs):
-        form = self.get_form(self.get_form_class())
-
-        if form.is_valid():
-            transaction = form.save(commit=False)
-            formset = self.formset_class(self.request.POST, instance=transaction)
-            if formset.is_valid():
-                transaction.save()
-                formset.save()
-                return HttpResponseRedirect(reverse('transaction_detail', args=[transaction.id]))
-        return self.render_to_response(self.get_context_data(form=form))
-
-
-class SplitUpdate(LoginRequiredMixin, generic.edit.UpdateView):
-    model = Transaction
-    template_name = 'silverstrike/transaction_split_form.html'
-    formset_class = TransactionFormSet
-    fields = '__all__'
+    def get_formset(self, form):
+        kwargs = self.get_form_kwargs()
+        kwargs['instance'] = form.instance
+        return self.formset_class(**kwargs)
 
     def get_context_data(self, **kwargs):
-        context = super(SplitUpdate, self).get_context_data(**kwargs)
-        context['formset'] = self.formset_class(**self.get_form_kwargs())
+        context = super().get_context_data(**kwargs)
+        if 'formset' not in context:
+            # bound to the submitted data if there is any, so errors and entered rows are shown
+            context['formset'] = self.get_formset(context['form'])
         return context
 
-    def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        form = self.get_form(self.get_form_class())
+    def form_valid(self, form):
+        formset = self.get_formset(form)
+        if not formset.is_valid():
+            return self.render_to_response(self.get_context_data(form=form, formset=formset))
+        with transaction.atomic():
+            self.object = form.save()
+            formset.save()
+        return HttpResponseRedirect(self.get_success_url())
 
-        if form.is_valid():
-            transaction = form.save(commit=False)
-            formset = self.formset_class(self.request.POST, instance=transaction)
-            if formset.is_valid():
-                fields = [form.cleaned_data.get('amount') for form in formset]
-                split_sums = sum([x for x in fields if x is not None])
-                if split_sums == 0:
-                    transaction.save()
-                    formset.save()
-                    return HttpResponseRedirect(reverse('transaction_detail',
-                                                        args=[transaction.id]))
-                else:
-                    form.add_error(
-                        '',
-                        'Sum of all splits has to be 0. You have {} remaining'.format(split_sums))
-        return self.render_to_response(self.get_context_data(form=form))
+
+class SplitCreate(LoginRequiredMixin, SplitFormMixin, generic.edit.CreateView):
+    pass
+
+
+class SplitUpdate(LoginRequiredMixin, SplitFormMixin, generic.edit.UpdateView):
+    pass

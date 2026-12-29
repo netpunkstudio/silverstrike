@@ -52,9 +52,16 @@
         </div>
       {% endfor %}
       <br>
-      {% for error in form.non_field_errors %}
-      {{ error }}
-      {% endfor %}
+      {% if form.non_field_errors or formset.non_form_errors %}
+      <div class="has-error">
+        {% for error in form.non_field_errors %}
+        <span class="help-block">{{ error }}</span>
+        {% endfor %}
+        {% for error in formset.non_form_errors %}
+        <span class="help-block">{{ error }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
       {{ formset.management_form }}
       <table id="formset" class="table">
         {% for split in formset %}
@@ -65,18 +72,23 @@
           {% endfor %}
         </tr>
         {% endif %}
-        <tr>
+        <tr class="split-row">
           {% for field in split.visible_fields %}
           {% if field|widget_type == 'checkboxinput' %}
           <td class="text-center">{{ field }}</td>
           {% else %}
-          <td class="form-group{% if field.errors %} has-error{% endif %}">
+          <td class="form-group{% if field.errors and not split.DELETE.value %} has-error{% endif %}">
             {% if field|widget_type == 'dateinput' %}
             {{ field|add_class:"form-control dateinput" }}
             {% elif field.name == 'amount' %}
             {{ field|add_class:"form-control money" }}
             {% else %}
             {{ field|add_class:"form-control" }}
+            {% endif %}
+            {% if not split.DELETE.value %}
+            {% for error in field.errors %}
+            <span class="help-block">{{ error }}</span>
+            {% endfor %}
             {% endif %}
           </td>
           {% endif %}
@@ -85,12 +97,19 @@
           {{ field }}
           {% endfor %}
         </tr>
-        {% if split.errors %}
-        <tr>
-          {% for error in split.errors %}
-          <span class="help-block">{{ error }}</span>
-          {% endfor %}
+        {% if not split.DELETE.value %}
+        {% for error in split.non_field_errors %}
+        <tr class="has-error">
+          <td colspan="{{ split.visible_fields|length }}"><span class="help-block">{{ error }}</span></td>
         </tr>
+        {% endfor %}
+        {% for field in split.hidden_fields %}
+        {% for error in field.errors %}
+        <tr class="has-error">
+          <td colspan="{{ split.visible_fields|length }}"><span class="help-block">{{ error }}</span></td>
+        </tr>
+        {% endfor %}
+        {% endfor %}
         {% endif %}
         {% endfor %}
       </table>
@@ -111,10 +130,18 @@
 function cloneMore(selector) {
     var newElement = $(selector).clone(true);
     var total = $('#id_splits-TOTAL_FORMS').val();
+    newElement.removeClass('has-error').find('.has-error').removeClass('has-error');
+    newElement.find('.help-block').remove();
     newElement.find(':input').each(function() {
         var name = $(this).attr('name').replace('-' + (total - 1) + '-','-' + total + '-');
         var id = 'id_' + name;
-        $(this).attr({'name': name, 'id': id}).val('').removeAttr('checked');
+        $(this).attr({'name': name, 'id': id});
+        if ($(this).is(':checkbox')) {
+            // an empty value would be submitted as "not checked"
+            $(this).prop('checked', false).removeAttr('checked');
+        } else {
+            $(this).val('');
+        }
     });
     newElement.find('.dateinput').each(function() {
         $(this).attr("id", "").removeData().off();
@@ -131,7 +158,7 @@ function cloneMore(selector) {
         $(this).attr('for', newFor);
     });
     $('#id_splits-TOTAL_FORMS').val(++total);
-    $(selector).after(newElement);
+    newElement.appendTo($(selector).parent());
 }
 $(function() {
   $('.dateinput').datepicker({
@@ -141,7 +168,7 @@ $(function() {
   });
   $('.dateinput').attr('autocomplete', 'off');
   $('#add-split').click(function() {
-    cloneMore('#formset tr:last');
+    cloneMore('#formset tr.split-row:last');
   });
 });
 </script>

@@ -271,6 +271,26 @@ class SplitInlineFormSet(SharedChoicesMixin, forms.models.BaseInlineFormSet):
     pass
 
 
+class TransactionSplitFormSet(SplitInlineFormSet):
+    """
+    Requires splits that add up to 0. The admin uses SplitInlineFormSet, without this rule.
+    """
+    def clean(self):
+        super().clean()
+        # does not include errors of rows that are going to be deleted
+        if any(self.errors):
+            return
+        splits = [form for form in self.forms
+                  if not self._should_delete_form(form)
+                  and (form.has_changed() or form.instance.pk)]
+        if not splits:
+            raise ValidationError(_('A split transaction needs at least one split'))
+        remaining = sum(form.cleaned_data['amount'] for form in splits)
+        if remaining != 0:
+            raise ValidationError(
+                _('Sum of all splits has to be 0. You have {} remaining').format(remaining))
+
+
 class CategoryAssignBaseFormSet(SharedChoicesMixin, forms.models.BaseModelFormSet):
     pass
 
@@ -286,8 +306,8 @@ class SplitForm(forms.ModelForm):
 
 
 TransactionFormSet = forms.models.inlineformset_factory(
-    models.Transaction, models.Split, form=SplitForm, formset=SplitInlineFormSet, extra=1
-    )
+    models.Transaction, models.Split, form=SplitForm, formset=TransactionSplitFormSet,
+    extra=1)
 
 
 class ExportForm(forms.Form):
