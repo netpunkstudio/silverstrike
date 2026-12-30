@@ -15,6 +15,7 @@ from django.views import generic
 from silverstrike import forms
 from silverstrike import importers
 from silverstrike import models
+from silverstrike import suggestions
 
 
 def _update_account(account, data):
@@ -70,7 +71,10 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
         importer = file.importer
         iban_accounts = dict()
         names = defaultdict(set)
-        for a in models.Account.objects.all():
+        similar_names = defaultdict(set)
+        account_names = defaultdict(list)
+        accounts = list(models.Account.objects.all())
+        for a in accounts:
             try:
                 for iban in json.loads(a.import_ibans):
                     iban_accounts[iban] = a
@@ -79,6 +83,8 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
             try:
                 for name in json.loads(a.import_names):
                     names[name].add(a)
+                    similar_names[suggestions.normalize_description(name)].add(a)
+                    account_names[a.id].append(name)
             except json.decoder.JSONDecodeError:
                 pass
         context['data'] = importers.IMPORTERS[importer].import_transactions(file.file.path)
@@ -89,6 +95,9 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                 candidates = candidates | {datum.suggested_account}
             elif len(candidates) == 1:
                 datum.suggested_account = next(iter(candidates))
+            elif not candidates:
+                self._guess_account(datum, similar_names)
+            # guesses are not included, they must not mark a row as duplicate
             datum.candidate_ids = {a.id for a in candidates}
         self._flag_duplicates(file, context['data'])
         # rows with an edited date can't be recognized by comparing transactions
@@ -97,7 +106,41 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
 
         context['recurrences'] = models.RecurringTransaction.objects.exclude(
             interval=models.RecurringTransaction.DISABLED).order_by('title')
+        context['categories'] = models.Category.objects.filter(active=True)
+        last_categories = suggestions.last_used_categories()
+        context['account_categories'] = self._categories_by_name(accounts, last_categories)
+        matched = {datum.suggested_account.id for datum in context['data'] if hasattr(datum, 'suggested_account')}
+        titles = suggestions.used_titles(matched)
+        for datum in context['data']:
+            datum.suggested_title = datum.account
+            if hasattr(datum, 'suggested_account'):
+                account_id = datum.suggested_account.id
+                datum.suggested_category = last_categories.get(account_id)
+                datum.suggested_title = suggestions.suggest_title(
+                    datum.account, account_names[account_id], titles[account_id])
         return context
+
+    @staticmethod
+    def _guess_account(datum, similar_names):
+        description = suggestions.normalize_description(datum.account)
+        accounts = similar_names.get(description, set()) if description else set()
+        if len(accounts) == 1:
+            datum.suggested_account = next(iter(accounts))
+            datum.is_guess = True
+
+    @staticmethod
+    def _categories_by_name(accounts, last_categories):
+        """
+        The suggestion for every name that can be entered. It is None for personal accounts, because
+        transfers have no category. Names are resolved in the same order as in find_account.
+        """
+        categories = {}
+        for account in sorted(accounts, key=lambda a: (a.name != a.name.strip(), a.account_type, a.pk)):
+            if account.account_type == models.AccountType.PERSONAL:
+                categories.setdefault(account.name.strip(), None)
+            elif account.account_type == models.AccountType.FOREIGN:
+                categories.setdefault(account.name.strip(), last_categories.get(account.pk, ''))
+        return categories
 
     @staticmethod
     def _session_key(file):
@@ -143,6 +186,9 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
         importer = file.importer
         data = importers.IMPORTERS[importer].import_transactions(file.file.path)
         accounts = dict()
+        # anything else that is submitted was deleted or disabled meanwhile
+        categories = {str(pk): pk for pk in models.Category.objects.filter(
+            active=True).values_list('pk', flat=True)}
         splits = []
         imported = []
         skipped = 0
@@ -170,6 +216,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                 account.iban = data[i].iban
                 account.save()
             transaction = models.Transaction()
+            category_id = None
             if account.account_type == models.AccountType.PERSONAL:
                 transaction.transaction_type = models.Transaction.TRANSFER
                 if amount < 0:
@@ -179,6 +226,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                     transaction.src = account
                     transaction.dst_id = file.account_id
             elif account.account_type == models.AccountType.FOREIGN:
+                category_id = categories.get(request.POST.get('category-{}'.format(i)))
                 if amount < 0:
                     transaction.transaction_type = models.Transaction.WITHDRAW
                     transaction.src_id = file.account_id
@@ -190,6 +238,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
             transaction.title = title
             transaction.date = date
             transaction.amount = abs(amount)
+            transaction.notes = data[i].notes
 
             if recurrence > 0:
                 transaction.recurrence_id = recurrence
@@ -200,6 +249,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                 amount=amount,
                 date=book_date,
                 transaction=transaction,
+                category_id=category_id,
                 account_id=file.account_id,
                 opposing_account=account
                 ))
@@ -208,6 +258,7 @@ class ImportProcessView(LoginRequiredMixin, generic.TemplateView):
                 amount=-amount,
                 date=date,
                 transaction=transaction,
+                category_id=category_id,
                 account=account,
                 opposing_account_id=file.account_id
                 ))

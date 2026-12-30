@@ -14,6 +14,7 @@ from django.views import generic
 from silverstrike.forms import CategoryAssignFormset
 from silverstrike.lib import last_day_of_month, month_or_404
 from silverstrike.models import AccountType, Category, Split
+from silverstrike.suggestions import last_used_categories
 from silverstrike.views.transactions import get_simple_pair
 
 
@@ -142,13 +143,11 @@ def assign_categories(request):
         formset = CategoryAssignFormset(request.POST, queryset=Split.objects.filter(pk__in=ids))
         if formset.is_valid():
             with transaction.atomic():
-                # The page lists uncategorized splits only. A blank row was left alone, and
-                # must not clear a category that was assigned since the page was loaded.
-                _categorize_mirrored_splits([
-                    f.save() for f in formset if f.has_changed() and f.cleaned_data['category']])
+                _categorize_mirrored_splits([f.save() for f in formset if f.is_assigned()])
             return redirect('category_assign')
     else:
         formset = CategoryAssignFormset(queryset=queryset)
+        formset.suggest(last_used_categories())
     results = zip(queryset, formset.forms)
     return render(request, 'silverstrike/category_assign.html',
                   {'formset': formset, 'results': results})

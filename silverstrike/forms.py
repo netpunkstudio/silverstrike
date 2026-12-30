@@ -364,8 +364,35 @@ class TransactionSplitFormSet(SplitInlineFormSet):
                 _('Sum of all splits has to be 0. You have {} remaining').format(remaining))
 
 
+class CategoryAssignForm(forms.ModelForm):
+    # the suggestion the page was loaded with, missing if the user picked a category
+    suggested = forms.CharField(required=False, widget=forms.HiddenInput)
+
+    class Meta:
+        model = models.Split
+        fields = ['category']
+
+    def is_assigned(self):
+        """
+        The page lists uncategorized splits only. If the split was categorized since the page was loaded,
+        neither a blank row nor a suggestion the user didn't touch may replace that category.
+        """
+        category = self.cleaned_data['category']
+        if not category or 'category' not in self.changed_data:
+            return False
+        return not self.initial['category'] or str(category.pk) != self.cleaned_data['suggested']
+
+
 class CategoryAssignBaseFormSet(SharedChoicesMixin, forms.models.BaseModelFormSet):
-    pass
+    def suggest(self, categories):
+        """
+        Preselects categories by the id of the opposing account. Only for showing the page: when it is
+        submitted, the forms have to be compared to the saved category.
+        """
+        for form in self.forms:
+            category = categories.get(form.instance.opposing_account_id)
+            if category:
+                form.initial.update(category=category, suggested=category)
 
 
 class SplitForm(forms.ModelForm):
@@ -391,4 +418,4 @@ class ExportForm(forms.Form):
 
 
 CategoryAssignFormset = forms.modelformset_factory(
-    models.Split, formset=CategoryAssignBaseFormSet, fields=('category',), extra=0)
+    models.Split, form=CategoryAssignForm, formset=CategoryAssignBaseFormSet, extra=0)

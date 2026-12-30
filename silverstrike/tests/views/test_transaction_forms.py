@@ -145,6 +145,53 @@ class AssignCategoryTests(TransactionFormTestCase):
         self.assertCategories(stale, self.rent, self.rent)
         self.assertCategories(other, self.food, self.food)
 
+    def rows(self):
+        """What a browser submits if the page is left alone"""
+        formset = self.client.get(reverse('category_assign')).context['formset']
+        data = {field.html_name: field.value() for form in formset for field in form if field.value()}
+        return {'form-TOTAL_FORMS': len(formset), 'form-INITIAL_FORMS': len(formset), **data}
+
+    def test_suggestion_is_saved(self):
+        self.create(category=self.food)
+        transaction = self.create()
+        response = self.client.get(reverse('category_assign'))
+        self.assertContains(response, '<option value="{}" selected>food</option>'.format(self.food.pk), html=True)
+        self.assertContains(response, 'label-info', count=1)
+        self.assertCategories(transaction, None, None)
+        self.client.post(reverse('category_assign'), self.rows())
+        self.assertCategories(transaction, self.food, self.food)
+
+    def test_cleared_suggestion_is_not_saved(self):
+        self.create(category=self.food)
+        transaction = self.create()
+        self.client.post(reverse('category_assign'), {**self.rows(), 'form-0-category': ''})
+        self.assertCategories(transaction, None, None)
+
+    def test_other_category_than_suggested(self):
+        self.create(category=self.food)
+        transaction = self.create()
+        self.client.post(reverse('category_assign'), {**self.rows(), 'form-0-category': self.rent.pk})
+        self.assertCategories(transaction, self.rent, self.rent)
+
+    def test_suggestion_does_not_replace_a_category_assigned_meanwhile(self):
+        self.create(category=self.food)
+        transaction = self.create()
+        data = self.rows()
+        transaction.splits.update(category=self.rent)
+        self.client.post(reverse('category_assign'), data)
+        self.assertCategories(transaction, self.rent, self.rent)
+        # the page removes this input when the user picks a category
+        del data['form-0-suggested']
+        self.client.post(reverse('category_assign'), data)
+        self.assertCategories(transaction, self.food, self.food)
+
+    def test_no_suggestion(self):
+        self.create()
+        self.assertNotContains(self.client.get(reverse('category_assign')), 'label-info')
+        self.create(category=self.food)
+        Category.objects.update(active=False)
+        self.assertNotContains(self.client.get(reverse('category_assign')), 'label-info')
+
     def test_one_more_query_per_changed_row(self):
         def count_updates(changed, unchanged):
             splits = [self.create().splits.get(amount__lt=0) for _ in range(changed + unchanged)]

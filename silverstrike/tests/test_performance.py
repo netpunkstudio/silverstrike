@@ -36,6 +36,7 @@ class QueryCountTests(TestCase):
             foreign = Account.objects.create(name='Foreign %d' % i, account_type=AccountType.FOREIGN)
             category = Category.objects.create(name='Category %d' % i)
             Budget.objects.create(category=category, month=self.month, amount=10)
+            Category.objects.create(name='Monthly budget %d' % i, monthly_budget=10)
             for interval in (RecurringTransaction.MONTHLY, RecurringTransaction.DISABLED):
                 recurrence = RecurringTransaction.objects.create(
                     title='Recurrence %d' % i, amount=5, date=self.today, src=personal, dst=foreign,

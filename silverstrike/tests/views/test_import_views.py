@@ -1,20 +1,27 @@
+import json
 import shutil
 import tempfile
+from datetime import date
+from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import override_settings, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from silverstrike import importers
-from silverstrike.models import Account, AccountType, ImportFile, Split, Transaction
+from silverstrike.importers.import_statement import ImportStatement
+from silverstrike.models import Account, AccountType, Category, ImportFile, Split, Transaction
+from silverstrike.tests import create_transaction
 
 CARD_HEADER = 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n'
 CHECKING_HEADER = 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n'
 
 
-class ChaseImportViewTests(TestCase):
+class ImportTestCase(TestCase):
     def setUp(self):
         media = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, media)
@@ -42,6 +49,8 @@ class ChaseImportViewTests(TestCase):
             data['recurrence-{}'.format(i)] = '-1'
         return data
 
+
+class ChaseImportViewTests(ImportTestCase):
     def test_card_statement(self):
         url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,SHOP,Food,Sale,-5.25,\n').url
         response = self.client.post(url, self.form_data(self.rows(url)))
@@ -165,3 +174,121 @@ class ChaseImportViewTests(TestCase):
         url = self.upload(CARD_HEADER + '01/30/2025,02/01/2025,{} SHOP,Food,Sale,-5.25,\n'.format(name)).url
         self.client.post(url, self.form_data(self.rows(url)))
         self.assertEqual(Transaction.objects.get().dst.name, name)
+
+
+class SuggestionTests(ImportTestCase):
+    ROW = '01/30/2025,02/01/2025,{},Food,Sale,-5.25,\n'
+
+    def setUp(self):
+        super().setUp()
+        self.food = Category.objects.create(name='Food')
+        self.rent = Category.objects.create(name='Rent')
+        self.shell = self.create_account('Shell', 'SHELL OIL 57444212')
+
+    def create_account(self, name, *descriptions, **kwargs):
+        return Account.objects.create(**{
+            'name': name, 'account_type': AccountType.FOREIGN, 'import_names': json.dumps(descriptions), **kwargs})
+
+    def upload_rows(self, *descriptions):
+        return self.upload(CARD_HEADER + ''.join(self.ROW.format(d) for d in descriptions)).url
+
+    def buy(self, account, title, category=None, day=date(2025, 1, 1)):
+        return create_transaction(title, self.account, account, Decimal('5.25'), Transaction.WITHDRAW, day, category)
+
+    def test_similar_description_is_a_guess(self):
+        url = self.upload_rows('SHELL OIL 57444212', 'Shell  Oil 12345678', 'OTHER')
+        rows = self.rows(url)
+        self.assertEqual([getattr(r, 'suggested_account', None) for r in rows], [self.shell, self.shell, None])
+        self.assertEqual([hasattr(r, 'is_guess') for r in rows], [False, True, False])
+        response = self.client.get(url)
+        self.assertContains(response, 'Guess, please check', count=1)
+        self.assertContains(response, '<td>Shell  Oil 12345678</td>')
+
+    def test_ambiguous_guess(self):
+        self.create_account('Other', 'SHELL OIL 99999999')
+        rows = self.rows(self.upload_rows('SHELL OIL 12345678', 'SHELL OIL 57444212'))
+        self.assertFalse(hasattr(rows[0], 'suggested_account'))
+        self.assertEqual(rows[1].suggested_account, self.shell)
+
+    def test_guess_is_not_a_duplicate(self):
+        self.buy(self.shell, 'Fuel', day=date(2025, 1, 30))
+        guess, = self.rows(self.upload_rows('SHELL OIL 12345678'))
+        self.assertEqual(guess.suggested_account, self.shell)
+        self.assertFalse(hasattr(guess, 'ignore'))
+        exact, = self.rows(self.upload_rows('SHELL OIL 57444212'))
+        self.assertTrue(exact.ignore)
+
+    def test_title(self):
+        self.buy(self.shell, 'Fuel')
+        rows = self.rows(self.upload_rows('SHELL OIL 57444212', 'SHELL OIL 12345678', 'OTHER 1234'))
+        self.assertEqual([r.suggested_title for r in rows], ['Fuel', 'Fuel', 'OTHER 1234'])
+
+    def test_category_is_suggested(self):
+        self.buy(self.shell, 'Fuel', self.food)
+        url = self.upload_rows('SHELL OIL 57444212', 'OTHER')
+        response = self.client.get(url)
+        self.assertContains(response, '<option value="{}" selected>Food</option>'.format(self.food.pk),
+                            count=1, html=True)
+        self.assertEqual(response.context['account_categories'], {'Shell': self.food.pk, 'Chase': None})
+        self.food.active = False
+        self.food.save()
+        self.assertNotContains(self.client.get(url), 'Food</option>')
+        self.assertEqual(self.client.get(url).context['account_categories']['Shell'], '')
+
+    def test_personal_account_takes_precedence(self):
+        # the same as when the row is imported
+        self.buy(self.shell, 'Fuel', self.food)
+        Account.objects.create(name='Shell')
+        context = self.client.get(self.upload_rows('OTHER')).context
+        self.assertIsNone(context['account_categories']['Shell'])
+
+    def test_names_are_escaped(self):
+        self.create_account('</script><script>alert(1)</script>')
+        self.assertNotContains(self.client.get(self.upload_rows('OTHER')), '<script>alert(1)')
+
+    def import_with_category(self, category, account='Shell'):
+        url = self.upload_rows('SHELL OIL 57444212')
+        response = self.client.post(url, {
+            **self.form_data(self.rows(url)), 'account-0': account, 'category-0': category})
+        self.assertRedirects(response, '/', fetch_redirect_response=False)
+        return [split.category for split in Transaction.objects.latest('pk').splits.all()]
+
+    def test_category_is_saved_on_both_splits(self):
+        self.assertEqual(self.import_with_category(self.food.pk), [self.food, self.food])
+
+    def test_unusable_categories(self):
+        deleted = self.rent.pk
+        self.rent.delete()
+        self.food.active = False
+        self.food.save()
+        for value in ('', 'x', '-1', '9' * 30, deleted, self.food.pk):
+            with self.subTest(value=value):
+                self.assertEqual(self.import_with_category(value), [None, None])
+
+    def test_transfers_have_no_category(self):
+        Account.objects.create(name='Savings')
+        self.assertEqual(self.import_with_category(self.food.pk, 'Savings'), [None, None])
+        self.assertEqual(Transaction.objects.get().transaction_type, Transaction.TRANSFER)
+
+    def test_notes_are_saved(self):
+        url = self.upload_rows('SHOP')
+        data = self.form_data(self.rows(url))
+        statement = ImportStatement(account='SHOP', notes='invoice 7', amount=-1, book_date=date(2025, 2, 1))
+        with mock.patch.object(importers.chase, 'import_transactions', return_value=[statement]):
+            self.client.post(url, data)
+        self.assertEqual(Transaction.objects.get().notes, 'invoice 7')
+
+    def test_number_of_queries(self):
+        def count(start, stop):
+            for i in range(start, stop):
+                name = 'SHOP {}'.format(chr(65 + i) * 5)
+                account = self.create_account(name, name)
+                self.buy(account, 'Title', Category.objects.create(name=name))
+                self.create_account('No match %d' % i)
+            url = self.upload_rows(*['SHOP {} 1234'.format(chr(65 + i) * 5) for i in range(stop)])
+            with CaptureQueriesContext(connection) as queries:
+                rows = self.rows(url)
+            self.assertTrue(all(row.is_guess and row.suggested_category for row in rows))
+            return len(queries)
+
+        self.assertEqual(count(0, 2), count(2, 12))

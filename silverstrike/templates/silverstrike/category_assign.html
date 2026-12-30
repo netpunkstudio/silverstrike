@@ -23,6 +23,7 @@
     {% csrf_token %}
     {{ formset.management_form }}
     <div class="box-body">
+      <p class="help-block">{% trans 'Suggested categories were last used for the same account. They are only saved when you press Save, clear the ones that are wrong.' %}</p>
       <table class="table table-striped">
         <tr>
           <th>{% trans 'Title' %}</th>
@@ -35,7 +36,11 @@
         <td>{{ object.title }}</td>
         <td>{{ object.date }}</td>
         <td class="money">{{ object.amount|floatformat:"2g" }}</td>
-        <td>{{ form.id }}{{ form.category|add_class:"form-control" }}</td>
+        <td>{{ form.id }}{{ form.category|add_class:"form-control" }}
+          {% if form.suggested.value %}
+          <span class="category-suggestion">{{ form.suggested }}<span class="label label-info">{% trans 'Suggestion' %}</span></span>
+          {% endif %}
+        </td>
         </tr>
       {% endfor %}
       </table>
@@ -48,4 +53,16 @@
   <div class="box-body">{% trans 'No uncategorized expenses available' %}</div>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+$(function() {
+  // A category picked by hand is not a suggestion anymore. Without the hidden input it is saved
+  // even if the expense was categorized since the page was loaded.
+  $('.category-suggestion').closest('td').find('select').on('change', function () {
+    $(this).closest('td').find('.category-suggestion').remove();
+  });
+})
+</script>
 {% endblock %}

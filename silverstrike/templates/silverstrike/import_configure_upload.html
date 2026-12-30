@@ -25,9 +25,10 @@
                         <th>{% trans 'Transaction Date' %}</th>
                         <th>{% trans 'Book Date' %}</th>
                         <th>{% trans 'Account' %}</th>
-                        <th>{% trans 'Account' %}</th>
+                        <th>{% trans 'Bank description' %}</th>
                         <th>{% trans 'Title' %}</th>
                         <th>{% trans 'Notes' %}</th>
+                        <th>{% trans 'Category' %}</th>
                         <th>{% trans 'Recurrence' %}</th>
                         <th class="money">{% trans 'Amount' %}</th>
                         <th>{% trans 'Ignore' %}</th>
@@ -39,10 +40,23 @@
                     <td><input class="account-input" type="text" name="account-{{forloop.counter0}}" autocomplete="off"
                         {% if datum.suggested_account %} value="{{ datum.suggested_account }}"
                         {% endif %}
-                    ></td>
+                    >
+                    {% if datum.is_guess %}
+                        <span class="label label-warning account-guess" title="{% trans 'The bank description is only similar to a known one' %}">{% trans 'Guess, please check' %}</span>
+                    {% endif %}
+                    </td>
                     <td>{{ datum.account }}</td>
-                    <td><input type="text" name="title-{{forloop.counter0}}" value="{{datum.account}}"></td>
+                    <td><input class="title-input" type="text" name="title-{{forloop.counter0}}" value="{{ datum.suggested_title }}" data-description="{{ datum.account }}"></td>
                     <td>{{ datum.notes }}</td>
+                    <td>
+                        <select class="category-input" name="category-{{forloop.counter0}}">
+                            <option value=""></option>
+                            {% for category in categories %}
+                            <option value="{{ category.id }}"{% if category.id == datum.suggested_category %} selected{% endif %}>{{ category.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <span class="label label-info category-suggestion{% if not datum.suggested_category %} hidden{% endif %}">{% trans 'Suggestion' %}</span>
+                    </td>
                     <td>
                         <select name="recurrence-{{forloop.counter0}}">
                             <option value="-1"></option>
@@ -66,6 +80,7 @@
 {% endblock %}
 
 {% block scripts %}
+{{ account_categories|json_script:"account-categories" }}
 <script src="{% static 'vendor/js/bootstrap3-typeahead.min.js' %}"></script>
 
 <script>
@@ -77,7 +92,51 @@ function highlightName(name) {
     ? name.split(this.query).map(escape).join('<strong>' + escape(this.query) + '</strong>')
     : escape(name);
 }
+// Category and title were suggested for the account of the row. If it is changed they follow,
+// unless they were edited.
+function followAccount(categories) {
+  var account = $(this);
+  var row = account.closest('tr');
+  var category = row.find('.category-input');
+  var title = row.find('.title-input');
+  var suggestedCategory = category.find('option[selected]').val() || '';
+  var suggestedTitle = title.prop('defaultValue');
+  var picked = false;
+
+  function update() {
+    var name = $.trim(account.val());
+    var unchanged = name === $.trim(account.prop('defaultValue'));
+    var known = Object.prototype.hasOwnProperty.call(categories, name);
+    // null is a personal account, transfers have no category
+    var isTransfer = known && categories[name] === null;
+    var newCategory = known && !isTransfer ? String(categories[name]) : '';
+    var newTitle = unchanged ? title.prop('defaultValue') : title.attr('data-description');
+    picked = picked || category.val() !== suggestedCategory;
+    if (!picked) {
+      category.val(newCategory);
+    }
+    if (title.val() === suggestedTitle) {
+      title.val(newTitle);
+    }
+    suggestedCategory = newCategory;
+    suggestedTitle = newTitle;
+    category.prop('disabled', isTransfer);
+    row.find('.category-suggestion').toggleClass('hidden', picked || !newCategory);
+    row.find('.account-guess').toggleClass('hidden', !unchanged);
+  }
+
+  category.on('change', function () {
+    picked = true;
+    row.find('.category-suggestion').addClass('hidden');
+  });
+  account.on('change', update);
+  update();
+}
 $(function() {
+  var accountCategories = JSON.parse(document.getElementById('account-categories').textContent);
+  $('.account-input').each(function () {
+    followAccount.call(this, accountCategories);
+  });
   // a second click would import everything twice
   $('#import-form').on('submit', function () {
     $(this).find('button[type=submit]').prop('disabled', true);
