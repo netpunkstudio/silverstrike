@@ -88,17 +88,35 @@ class BudgetForm(forms.Form):
     amount = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0)
     # the amount the page was loaded with, the budget may have changed since
     original_amount = forms.DecimalField(required=False)
+    # the amount of every month without a budget, stored in the category
+    monthly_budget = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0, required=False)
+    original_monthly_budget = forms.DecimalField(required=False)
     left = forms.CharField(max_length=32)
     month = forms.DateField()
 
-    def save(self):
+    @property
+    def is_override(self):
+        """Whether the month had an amount instead of the monthly budget when the page was loaded"""
+        return (str(self['budget_id'].value()) != '-1'
+                and self['original_monthly_budget'].value() not in (None, ''))
+
+    def save(self, category):
+        """The category has to be up to date, the page may be outdated"""
         amount = self.cleaned_data['amount']
         original_amount = self.cleaned_data['original_amount']
+        monthly_budget = self.cleaned_data['monthly_budget']
+        monthly_budget_changed = monthly_budget != self.cleaned_data['original_monthly_budget']
+        if monthly_budget_changed:
+            category.monthly_budget = monthly_budget
+            category.save(update_fields=['monthly_budget', 'last_modified'])
+
+        # a new budget may exist by now, an existing one may be gone
+        key = {'category_id': category.id, 'month': self.cleaned_data['month']}
         if amount == original_amount:
-            return
-        # the page may be outdated: a new budget may exist by now, an existing one may be gone
-        key = {'category_id': self.cleaned_data['category_id'], 'month': self.cleaned_data['month']}
-        if amount != 0:
+            if monthly_budget_changed and amount == category.default_budget:
+                # the month no longer differs, so it doesn't need its own budget
+                models.Budget.objects.filter(**key, amount=amount).delete()
+        elif amount != category.default_budget:
             models.Budget.objects.update_or_create(**key, defaults={'amount': amount})
         elif original_amount is not None:
             models.Budget.objects.filter(**key).delete()

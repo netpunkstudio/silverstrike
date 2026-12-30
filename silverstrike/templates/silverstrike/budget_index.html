@@ -54,12 +54,21 @@
   <div class="box-header with-border">
     <h3 class="box-title">{% blocktrans with month_str=month|date:'F Y' %}Budget for {{ month_str }}{% endblocktrans %}</h3>
   </div>
+  <div class="box-body">
+    <p class="text-muted">{% blocktrans trimmed with month_str=month|date:'F Y' %}
+      The monthly budget applies to every month, past and future. Change the amount under "This month"
+      to use a different one in {{ month_str }} only.
+    {% endblocktrans %}</p>
+  </div>
   <div class="box-body no-padding">
+    {% trans 'Monthly budget' as monthly_budget_label %}
+    {% trans 'This month' as amount_label %}
     <table class="table table-striped table-bordered">
       <thead>
         <tr>
-          <th class="col-md-6">{% trans 'Name' %}</th>
-          <th class="col-md-2 money money-input">{% trans 'Allocated' %}</th>
+          <th class="col-md-4">{% trans 'Name' %}</th>
+          <th class="col-md-2 money money-input">{{ monthly_budget_label }}</th>
+          <th class="col-md-2 money money-input">{{ amount_label }}</th>
           <th class="col-md-2 money">{% trans 'Money spent' %}</th>
           <th class="col-md-2 money">{% trans 'Left' %}</th>
         </tr>
@@ -79,7 +88,18 @@
             {{ form.errors }}
           </td>
           <td>
-              {{ form.amount|add_class:"form-control money" }}
+            {% if form.category_id.value|stringformat:"s" in inactive_categories %}
+            <p class="text-muted text-right">{% trans 'Inactive' %}</p>
+            {% else %}
+            {{ form.original_monthly_budget.as_hidden }}
+            {% render_field form.monthly_budget class="form-control money" aria-label=monthly_budget_label %}
+            {% endif %}
+          </td>
+          <td>
+            {% render_field form.amount class="form-control money" aria-label=amount_label %}
+            {% if form.is_override and form.category_id.value|stringformat:"s" not in inactive_categories %}
+            <div class="text-right"><span class="label label-info">{% trans 'Only this month' %}</span></div>
+            {% endif %}
           </td>
           <td class="money">{{ form.spent.value|floatformat:"2g" }}</td>
           <td class="money">{{ form.left.value|floatformat:"2g" }}</td>

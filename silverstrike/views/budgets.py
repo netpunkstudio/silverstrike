@@ -49,34 +49,36 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
                 'category', 'category__name').annotate(spent=Sum('amount'))
 
         self.budget_spending = {e['category']: abs(e['spent']) for e in budget_spending}
+        # the amounts of all categories that have a budget
+        self.amounts = {}
         initial = []
 
         # existing budgets
         for budget in self.budgets:
-            initial.append({
-                'budget_id': budget.id,
-                'category_id': budget.category_id,
-                'category_name': budget.category.name,
-                'spent': round(self.budget_spending.get(budget.category_id, 0), 2),
-                'amount': budget.amount,
-                'original_amount': budget.amount,
-                'left': round(-self.budget_spending.get(budget.category_id, 0) + budget.amount, 2),
-                'month': self.month,
-            })
+            self.amounts[budget.category_id] = budget.amount
+            initial.append(self._get_row(budget.category, budget.amount, budget.id))
 
         ids = [budget.category_id for budget in self.budgets]
         for category in Category.objects.exclude(id__in=ids).exclude(active=False):
-            initial.append({
-                'budget_id': -1,
-                'category_id': category.id,
-                'category_name': category.name,
-                'spent': round(self.budget_spending.get(category.id, 0), 2),
-                'amount': 0,
-                'original_amount': 0,
-                'left': round(-self.budget_spending.get(category.id, 0), 2),
-                'month': self.month,
-            })
+            if category.monthly_budget is not None:
+                self.amounts[category.id] = category.monthly_budget
+            initial.append(self._get_row(category, category.default_budget))
         return initial
+
+    def _get_row(self, category, amount, budget_id=-1):
+        spent = self.budget_spending.get(category.id, 0)
+        return {
+            'budget_id': budget_id,
+            'category_id': category.id,
+            'category_name': category.name,
+            'spent': round(spent, 2),
+            'amount': amount,
+            'original_amount': amount,
+            'monthly_budget': category.monthly_budget,
+            'original_monthly_budget': category.monthly_budget,
+            'left': round(amount - spent, 2),
+            'month': self.month,
+        }
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -85,17 +87,20 @@ class BudgetIndex(LoginRequiredMixin, generic.edit.FormView):
         context['previous_month'] = self.month - relativedelta(months=1)
         context['next_month'] = self.month + relativedelta(months=1)
 
-        context['allocated'] = round(sum([x.amount for x in self.budgets]), 2)
-        context['spent'] = round(sum([self.budget_spending.get(x.category_id, 0) for x in self.budgets]), 2)
+        context['allocated'] = round(sum(self.amounts.values()), 2)
+        context['spent'] = round(sum([self.budget_spending.get(x, 0) for x in self.amounts]), 2)
         context['left'] = context['allocated'] - context['spent']
+        # strings, because that is what the ids of a submitted form are
+        context['inactive_categories'] = {str(x.category_id) for x in self.budgets if not x.category.active}
         return context
 
     def form_valid(self, form):
         # a single commit is a lot faster than one for every budget
         with transaction.atomic():
             # categories may have been deleted since the page was loaded
-            categories = set(Category.objects.values_list('id', flat=True))
+            categories = Category.objects.in_bulk()
             for f in form:
-                if f.cleaned_data['category_id'] in categories:
-                    f.save()
+                category = categories.get(f.cleaned_data['category_id'])
+                if category:
+                    f.save(category)
         return super(BudgetIndex, self).form_valid(form)

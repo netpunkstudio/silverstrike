@@ -216,7 +216,7 @@ class TransactionSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ('id', 'name', 'active', 'last_modified')
+        fields = ('id', 'name', 'active', 'monthly_budget', 'last_modified')
         read_only_fields = ('last_modified',)
 
 

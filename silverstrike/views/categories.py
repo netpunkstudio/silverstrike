@@ -89,13 +89,13 @@ class CategoryByMonth(LoginRequiredMixin, generic.TemplateView):
 
 class CategoryCreateView(LoginRequiredMixin, generic.edit.CreateView):
     model = Category
-    fields = ['name', 'active']
+    fields = ['name', 'active', 'monthly_budget']
     success_url = reverse_lazy('categories')
 
 
 class CategoryUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
     model = Category
-    fields = ['name', 'active']
+    fields = ['name', 'active', 'monthly_budget']
 
     def get_success_url(self):
         return reverse('category_detail', args=[self.object.id])

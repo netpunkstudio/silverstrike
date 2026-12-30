@@ -31,7 +31,7 @@
     <div class="box-body">
       {% csrf_token %}
       {% for field in form %}
-      <div class="form-group">
+      <div class="form-group{% if field.errors %} has-error{% endif %}">
         {% if field|widget_type != "checkboxinput" %}
         <label class="control-label col-sm-2" for="{{ field.id_for_label }}">{{ field.label }}</label>
         <div class="col-sm-8">
@@ -47,9 +47,14 @@
           </div>
         </div>
         {% endif %}
-        {% for error in  field.errors %}
-        <span class="help-block">{{ errror }}</span>
-            {% endfor %}
+        <div class="col-sm-offset-2 col-sm-8">
+          {% for error in field.errors %}
+          <span class="help-block">{{ error }}</span>
+          {% endfor %}
+          {% if field.help_text %}
+          <span class="help-block">{{ field.help_text }}</span>
+          {% endif %}
+        </div>
       </div>
       {% endfor %}
     </div>

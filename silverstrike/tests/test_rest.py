@@ -370,7 +370,14 @@ class EndpointTests(RestTestCase):
         self.assertEqual(self.request('get', path), data)
         self.request('put', path, {'name': 'Newer', 'active': False})
         self.request('patch', path, {'active': True})
-        for bad in ({'name': ''}, {'name': 'x' * 65}, {'name': None}, {'active': 'maybe'}):
+        self.assertIsNone(data['monthly_budget'])
+        self.request('patch', path, {'monthly_budget': '100.50'})
+        # clients that don't know the monthly budget keep it
+        data = self.request('put', path, {'name': 'Newer'})
+        self.assertEqual(data['monthly_budget'], '100.50')
+        self.assertIsNone(self.request('patch', path, {'monthly_budget': None})['monthly_budget'])
+        for bad in ({'name': ''}, {'name': 'x' * 65}, {'name': None}, {'active': 'maybe'},
+                    {'monthly_budget': -1}):
             with self.subTest(data=bad):
                 self.request('patch', path, bad, 400)
                 self.request('post', 'categories/', dict({'name': 'x'}, **bad), 400)

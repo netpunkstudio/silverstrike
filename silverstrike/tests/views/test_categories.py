@@ -43,3 +43,19 @@ class ViewTests(TestCase):
         self.assertEqual(categories[0]['name'], category.name)
         self.assertEqual(categories[0]['spent'], -500)
         self.assertEqual(categories[0]['income'], 1500)
+
+    def test_monthly_budget(self):
+        self.client.post(reverse('category_create'), {'name': 'Food', 'active': 'on', 'monthly_budget': '100.50'})
+        category = Category.objects.get(name='Food')
+        self.assertEqual(category.monthly_budget, 100.5)
+        url = reverse('category_update', args=[category.pk])
+        self.assertContains(self.client.get(url), 'value="100.50"')
+        self.client.post(url, {'name': 'Food', 'active': 'on', 'monthly_budget': ''})
+        category.refresh_from_db()
+        self.assertIsNone(category.monthly_budget)
+
+    def test_form_shows_errors(self):
+        response = self.client.post(reverse('category_create'), {'name': '', 'monthly_budget': '-1'})
+        self.assertContains(response, 'This field is required.')
+        self.assertContains(response, 'Ensure this value is greater than or equal to 0.')
+        self.assertFalse(Category.objects.exists())
