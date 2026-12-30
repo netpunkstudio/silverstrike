@@ -2,6 +2,7 @@
 {% load i18n %}
 {% load static %}
 {% load tags %}
+{% load widget_tweaks %}
 
 {% block content_header %}
 <h1>{% trans 'Transactions' %}</h1>
@@ -14,9 +15,51 @@
 {% block content %}
 <div class="box">
 <div class="box-header with-border">
-  <h3 class="box-title">{% trans 'Transaction list' %}</h3>
+  <h3 class="box-title">{% trans 'Transaction list' %}
+    <small>{% blocktrans count counter=paginator.count %}{{ counter }} entry{% plural %}{{ counter }} entries{% endblocktrans %}</small>
+  </h3>
 </div>
 <div class="box-body">
+<form method="get" action="{{ request.path }}" class="transaction-filter">
+  {% for field, value in filter_form.active_links %}
+  <p>{{ field }}{{ field.label }}: <strong>{{ value }}</strong></p>
+  {% endfor %}
+  {% for field in filter_form.hidden_fields %}
+  {% for error in field.errors %}
+  <p class="text-red">{{ field.label }}: {{ error }}</p>
+  {% endfor %}
+  {% endfor %}
+  <div class="form-group{% if filter_form.search.errors %} has-error{% endif %}">
+    <label class="sr-only" for="{{ filter_form.search.id_for_label }}">{{ filter_form.search.label }}</label>
+    <div class="input-group">
+      {% trans 'Title, notes or account' as placeholder %}
+      {% render_field filter_form.search type="search" class="form-control" placeholder=placeholder %}
+      <span class="input-group-btn">
+        <button type="button" class="btn btn-default visible-xs-inline-block" data-toggle="collapse" data-target="#filter-details" aria-label="{% trans 'More filters' %}"><i class="fa fa-sliders" aria-hidden="true"></i></button>
+        <button type="submit" class="btn btn-primary">{% trans 'Filter' %}</button>
+        <a class="btn btn-default" href="{{ request.path }}">{% trans 'Clear' %}</a>
+      </span>
+    </div>
+    {% for error in filter_form.search.errors %}
+    <span class="help-block">{{ error }}</span>
+    {% endfor %}
+  </div>
+  <div id="filter-details" class="row collapse{% if filter_form.show_details %} in{% endif %}">
+    {% for field in filter_form.detail_fields %}
+    <div class="form-group col-xs-6 col-sm-4 col-lg-2{% if field.errors %} has-error{% endif %}">
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {% if field.widget_type == 'checkbox' %}
+      <div>{{ field }}</div>
+      {% else %}
+      {{ field|add_class:"form-control" }}
+      {% endif %}
+      {% for error in field.errors %}
+      <span class="help-block">{{ error }}</span>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</form>
 <table class="table table-striped">
   <tr>
     <th>{% trans 'Title' %}</th>
@@ -44,6 +87,12 @@
     <a href="{{ transaction.category.get_absolute_url }}">{{ transaction.category }}</a></td>
     {% endif %}
   </tr>
+{% empty %}
+<tr>
+  <td colspan="8" class="text-center text-muted">
+    {% if filter_form.errors %}{% trans 'Please correct the filters.' %}{% else %}{% trans 'No transactions found.' %}{% endif %}
+  </td>
+</tr>
 {% endfor %}
 </table>
 </div>
@@ -51,12 +100,12 @@
 {% if is_paginated %}
 <ul class="pagination">
 {% if page_obj.has_previous %}
-<li><a href="{{ request.path }}?page={{ page_obj.previous_page_number}}"><i class="force-parent-lh fa fa-chevron-left" aria-hidden="true"></i>
+<li><a href="{{ request.path }}{% querystring page=page_obj.previous_page_number %}"><i class="force-parent-lh fa fa-chevron-left" aria-hidden="true"></i>
 </a>
 {% endif %}
 </li>
 <li>
-  <select class="form-control">
+  <select class="form-control" id="page-select">
     {% for _ in ''|center:page_obj.paginator.num_pages %}
     {% if forloop.counter == page_obj.number %}
     <option selected="">
@@ -71,7 +120,7 @@
   </select>
 </li>
 {% if page_obj.has_next %}
-<li><a href="{{ request.path }}?page={{ page_obj.next_page_number }}"><i class="force-parent-lh fa fa-chevron-right" aria-hidden="true"></i>
+<li><a href="{{ request.path }}{% querystring page=page_obj.next_page_number %}"><i class="force-parent-lh fa fa-chevron-right" aria-hidden="true"></i>
 </a></li>
 {% endif %}
 </ul>
@@ -83,10 +132,10 @@
 
 {% block scripts %}
 <script type="text/javascript">
-  $('select').change(function() {
-    $( "select option:selected" ).each(function() {
-      window.location.href = "{{ request.path }}?page=" + $(this).val();
-    });
+  $('#page-select').change(function() {
+    var params = new URLSearchParams(window.location.search);
+    params.set('page', $(this).val());
+    window.location.search = params.toString();
   })
 </script>
 {% endblock %}

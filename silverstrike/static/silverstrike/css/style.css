@@ -55,6 +55,14 @@
   padding-right: 21px;
 }
 
+/* the filters are only collapsible on phones */
+@media (min-width: 768px) {
+  .transaction-filter #filter-details {
+    display: block;
+    height: auto !important;
+  }
+}
+
 /* let the spin buttons sit in the padding, or they push the digits off the edge */
 .money::-webkit-inner-spin-button {
   margin-right: -15px;

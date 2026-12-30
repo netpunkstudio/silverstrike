@@ -11,7 +11,8 @@ from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext as _
 from django.views import generic
 
-from silverstrike.forms import DepositForm, TransactionFormSet, TransferForm, WithdrawForm
+from silverstrike.forms import (DepositForm, TransactionFilterForm, TransactionFormSet,
+                                TransferForm, WithdrawForm)
 from silverstrike.models import AccountType, Split, Transaction
 
 
@@ -77,22 +78,20 @@ class TransactionIndex(LoginRequiredMixin, generic.ListView):
             account__account_type=AccountType.PERSONAL).select_related(
             'account', 'opposing_account', 'category', 'transaction')
 
-        if 'category' in self.request.GET:
-            queryset = queryset.filter(category_id=self.request.GET['category'])
-        if 'recurrence' in self.request.GET:
-            queryset = queryset.filter(transaction__recurrence_id=self.request.GET['recurrence'])
-        if 'account' in self.request.GET:
-            queryset = queryset.filter(account_id=self.request.GET['account'])
-        elif 'opposing_account' in self.request.GET:
-            queryset = queryset.filter(opposing_account_id=self.request.GET['opposing_account'])
-        else:
-            queryset = queryset.transfers_once()
-        return queryset
+        self.filter_form = TransactionFilterForm(self.request.GET)
+        return self.filter_form.filter(queryset)
+
+    def paginate_queryset(self, queryset, page_size):
+        # an unknown page, like one of an outdated link, shows the closest one instead of a 404
+        paginator = self.get_paginator(queryset, page_size)
+        page = paginator.get_page(self.request.GET.get('page'))
+        return paginator, page, page.object_list, page.has_other_pages()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['menu'] = 'transactions'
         context['submenu'] = 'all'
+        context['filter_form'] = self.filter_form
         return context
 
 

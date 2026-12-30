@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.db.models import Q
 from django.db.models.functions import Trim
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, gettext_lazy
 
 from silverstrike import importers, models
 
@@ -415,6 +415,95 @@ class ExportForm(forms.Form):
     end = forms.DateField()
     accounts = forms.ModelMultipleChoiceField(
         queryset=models.Account.objects.personal())
+
+
+class TransactionFilterForm(forms.Form):
+    """
+    Filters a list of splits. It is always bound to the query string, so every field is optional.
+    """
+    search = forms.CharField(required=False, max_length=100, label=gettext_lazy('Search'))
+    # the native input always submits the ISO format
+    date_from = forms.DateField(
+        required=False, label=gettext_lazy('Booking date from'), input_formats=['%Y-%m-%d'],
+        widget=forms.DateInput(attrs={'type': 'date'}))
+    date_to = forms.DateField(
+        required=False, label=gettext_lazy('Booking date to'), input_formats=['%Y-%m-%d'],
+        widget=forms.DateInput(attrs={'type': 'date'}))
+    amount_min = forms.DecimalField(
+        required=False, label=gettext_lazy('Minimum amount'), max_digits=10, decimal_places=2, min_value=0)
+    amount_max = forms.DecimalField(
+        required=False, label=gettext_lazy('Maximum amount'), max_digits=10, decimal_places=2, min_value=0)
+    category = forms.ModelChoiceField(
+        required=False, label=gettext_lazy('Category'), empty_label=gettext_lazy('All'),
+        queryset=models.Category.objects.all())
+    uncategorised = forms.BooleanField(required=False, label=gettext_lazy('Uncategorised only'))
+
+    # These are only set by links from other pages. The form keeps them when it is submitted.
+    recurrence = forms.ModelChoiceField(
+        required=False, label=gettext_lazy('Recurrence'), widget=forms.HiddenInput,
+        queryset=models.RecurringTransaction.objects.all())
+    account = forms.ModelChoiceField(
+        required=False, label=gettext_lazy('Account'), widget=forms.HiddenInput,
+        queryset=models.Account.objects.all())
+    opposing_account = forms.ModelChoiceField(
+        required=False, label=gettext_lazy('Opposing Account'), widget=forms.HiddenInput,
+        queryset=models.Account.objects.all())
+
+    def clean(self):
+        super().clean()
+        data = self.cleaned_data
+        if data.get('date_from') and data.get('date_to') and data['date_from'] > data['date_to']:
+            self.add_error('date_to', _('The end is before the start'))
+        minimum, maximum = data.get('amount_min'), data.get('amount_max')
+        if minimum is not None and maximum is not None and minimum > maximum:
+            self.add_error('amount_max', _('The maximum is less than the minimum'))
+        if data.get('account'):
+            data['opposing_account'] = None
+
+    def detail_fields(self):
+        return [field for field in self.visible_fields() if field.name != 'search']
+
+    def show_details(self):
+        return any(field.data or field.errors for field in self.detail_fields())
+
+    def active_links(self):
+        return [(field, self.cleaned_data[field.name]) for field in self.hidden_fields()
+                if self.cleaned_data.get(field.name)]
+
+    def filter(self, splits):
+        if not self.is_valid():
+            return splits.none()
+        data = self.cleaned_data
+        for word in data['search'].split():
+            splits = splits.filter(
+                Q(title__icontains=word)
+                | Q(transaction__title__icontains=word)
+                | Q(transaction__notes__icontains=word)
+                | Q(account__name__icontains=word)
+                | Q(opposing_account__name__icontains=word))
+        if data['date_from']:
+            splits = splits.filter(date__gte=data['date_from'])
+        if data['date_to']:
+            splits = splits.filter(date__lte=data['date_to'])
+        # expenses are negative, the limits are for the absolute amount
+        if data['amount_min'] is not None:
+            splits = splits.filter(Q(amount__gte=data['amount_min']) | Q(amount__lte=-data['amount_min']))
+        if data['amount_max'] is not None:
+            splits = splits.filter(amount__gte=-data['amount_max'], amount__lte=data['amount_max'])
+        if data['category']:
+            splits = splits.filter(category=data['category'])
+        if data['uncategorised']:
+            # money moved between own accounts or to the system account doesn't need a category
+            splits = splits.filter(
+                category=None, opposing_account__account_type=models.AccountType.FOREIGN).exclude(
+                transaction__transaction_type=models.Transaction.SYSTEM)
+        if data['recurrence']:
+            splits = splits.filter(transaction__recurrence=data['recurrence'])
+        if data['account']:
+            return splits.filter(account=data['account'])
+        if data['opposing_account']:
+            return splits.filter(opposing_account=data['opposing_account'])
+        return splits.transfers_once()
 
 
 CategoryAssignFormset = forms.modelformset_factory(
