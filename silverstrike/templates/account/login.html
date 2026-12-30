@@ -15,6 +15,7 @@
 <p class="login-box-msg">{% blocktrans %}If you have not created an account yet, then please
 <a href="{{ signup_url }}">sign up</a> first.{% endblocktrans %}</p>
 
+    {% if SOCIALACCOUNT_ENABLED %}{% include "account/_sso_login.html" %}{% endif %}
     <form action="" method="post">
       {% csrf_token %}
       {% if redirect_field_value %}

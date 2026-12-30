@@ -12,6 +12,8 @@ https://docs.djangoproject.com/en/1.10/ref/settings/
 
 import os
 
+from silverstrike.authelia import get_providers
+
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -45,6 +47,8 @@ INSTALLED_APPS = [
     'silverstrike',
     'allauth',
     'allauth.account',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.openid_connect',
     'rest_framework',
     'rest_framework.authtoken',
     'corsheaders',
@@ -149,6 +153,11 @@ LOGIN_REDIRECT_URL = 'index'
 LOGIN_URL = 'account_login'
 LOGOUT_URL = 'account_logout'
 ACCOUNT_LOGOUT_REDIRECT_URL = 'account_login'
+
+# Log in through Authelia, see the README. Disabled unless the AUTHELIA_* variables are set.
+SOCIALACCOUNT_PROVIDERS = get_providers(os.environ)
+SOCIALACCOUNT_ADAPTER = 'silverstrike.socialadapter.SocialAccountAdapter'
+SOCIALACCOUNT_EMAIL_VERIFICATION = 'none'
 
 # APPEND_SLASH = False
 

@@ -1,0 +1,11 @@
+{% load i18n socialaccount %}
+{% get_providers as providers %}
+{% for provider in providers %}
+<form action="{% provider_login_url provider %}" method="post">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-primary btn-block btn-flat">
+    {% blocktrans with name=provider.name %}Sign in with {{ name }}{% endblocktrans %}
+  </button>
+</form>
+<br>
+{% endfor %}

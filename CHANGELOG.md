@@ -4,6 +4,7 @@ All notable changes to SilverStrike will be documented here.
 
 ## [Unreleased](https://github.com/agstrike/silverstrike/compare/0.1.3...master)
 ### Added
+* Log in through Authelia (OpenID Connect)
 * Format large numbers to make them easier to read
 * Add DKB, Volksbank, PC Mastercard and ofx importers
 * Add income/expense report

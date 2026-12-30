@@ -1,0 +1,15 @@
+{% extends "_plain.html" %}
+{% load i18n %}
+
+{% block title %}SilverStrike | {% trans "Log in" %}{% endblock %}
+{% block content %}
+<div class="login-box">
+  <div class="login-logo">
+    <b>SilverStrike</b>
+  </div>
+  <div class="callout callout-danger">
+    <p>{% trans "The single sign-on was cancelled, or your account is not allowed to use SilverStrike." %}</p>
+  </div>
+  <a href="{% url 'account_login' %}">{% trans "Back to login" %}</a>
+</div>
+{% endblock %}

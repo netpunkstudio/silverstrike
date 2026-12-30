@@ -12,6 +12,11 @@ services:
       # - DATABASE_URL=postgres://agsuser:rootpassword@postgresdb/agsdb
       - ALLOWED_HOST=localhost # replace with used hostname
       - CSRF_TRUSTED_ORIGIN=http://localhost:21000 # replace with used origin
+      # Log in through Authelia, see the README
+      # - AUTHELIA_URL=https://auth.example.com
+      # - AUTHELIA_CLIENT_ID=silverstrike
+      # - AUTHELIA_CLIENT_SECRET=the plaintext client secret
+      # - AUTHELIA_ALLOWED_GROUPS=household # optional, comma separated
     ports:
       - "21000:8000"
     volumes:

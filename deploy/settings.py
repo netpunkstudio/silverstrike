@@ -13,6 +13,8 @@ https://docs.djangoproject.com/en/1.10/ref/settings/
 import os
 import dj_database_url
 
+from silverstrike.authelia import get_providers
+
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -47,6 +49,8 @@ INSTALLED_APPS = [
     'silverstrike',
     'allauth',
     'allauth.account',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.openid_connect',
     'rest_framework',
     'rest_framework.authtoken',
     'corsheaders',
@@ -152,6 +156,14 @@ LOGIN_REDIRECT_URL = 'index'
 LOGIN_URL = 'account_login'
 LOGOUT_URL = 'account_logout'
 ACCOUNT_LOGOUT_REDIRECT_URL = 'account_login'
+
+# Log in through Authelia, see the README. Disabled unless the AUTHELIA_* variables are set.
+SOCIALACCOUNT_PROVIDERS = get_providers(os.environ)
+SOCIALACCOUNT_ADAPTER = 'silverstrike.socialadapter.SocialAccountAdapter'
+SOCIALACCOUNT_EMAIL_VERIFICATION = 'none'
+# TLS usually ends at the reverse proxy, but the redirect url sent to Authelia has to be the public one
+if (os.environ.get('CSRF_TRUSTED_ORIGIN') or '').startswith('https://'):
+    ACCOUNT_DEFAULT_HTTP_PROTOCOL = 'https'
 
 # Uncomment to prevent signup
 ACCOUNT_ADAPTER = 'silverstrike.signupadapter.SignupDisabledAdapter'

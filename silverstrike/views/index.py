@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from django.apps import apps
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import models
 from django.views import generic
@@ -75,4 +76,5 @@ class ProfileView(LoginRequiredMixin, generic.TemplateView):
     def get_context_data(self, **kwargs):
         context = super(ProfileView, self).get_context_data()
         context['token'], created = AuthToken.objects.get_or_create(user=self.request.user)
+        context['sso_enabled'] = apps.is_installed('allauth.socialaccount')
         return context

@@ -30,6 +30,44 @@ In the deploy directory you can find a couple of files:
 - **local_settings.py** Use this file to override any of the settings found in `settings.py`
 - **demo_middleware.py** If you want to use some kind of external authentication you could use this as a starting point
 
+## Log in with Authelia
+
+SilverStrike can use [Authelia](https://www.authelia.com) as an OpenID Connect provider. Every user sees and edits the same data, so the members of a household can each use their own Authelia login for the shared accounts. **Everybody you let in has full access to all accounts.**
+
+1. Create a client secret. Authelia gets the digest, SilverStrike the plaintext:
+   `docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986`
+2. Add a client to the Authelia configuration. The `deny` default makes sure that only the listed users get in:
+
+   ```yaml
+   identity_providers:
+     oidc:
+       authorization_policies:
+         silverstrike:
+           default_policy: 'deny'
+           rules:
+             - policy: 'one_factor' # or two_factor
+               subject:
+                 - 'user:alice'
+                 - 'user:bob'
+       clients:
+         - client_id: 'silverstrike'
+           client_name: 'SilverStrike'
+           client_secret: '$pbkdf2-sha512$...' # the digest
+           authorization_policy: 'silverstrike'
+           require_pkce: true
+           pkce_challenge_method: 'S256'
+           redirect_uris:
+             - 'https://silverstrike.example.com/auth/oidc/authelia/login/callback/'
+           scopes: ['openid', 'profile', 'email', 'groups']
+           token_endpoint_auth_method: 'client_secret_basic'
+   ```
+3. Set `AUTHELIA_URL`, `AUTHELIA_CLIENT_ID` and `AUTHELIA_CLIENT_SECRET` in the docker-compose file. `CSRF_TRUSTED_ORIGIN` has to be the public `https://` address. The container must be able to reach `AUTHELIA_URL`.
+4. Optionally set `AUTHELIA_ALLOWED_GROUPS` to also have SilverStrike check the Authelia groups at every login.
+
+The first login creates a SilverStrike user. If you already have a user with the same name or email address, log in with its password once and choose *Link Authelia* on the profile page.
+
+Logging in with a password keeps working, so you can still get in when Authelia is down. Blocking somebody in Authelia does not end their current SilverStrike session or revoke their API key. Deactivate the user in `/admin/` for that.
+
 ## Contributing
 
 You can contribute in several ways. If you know how to code or are a designer, you are welcome to contribute using pull requests.  
