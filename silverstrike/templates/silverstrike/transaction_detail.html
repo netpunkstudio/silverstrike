@@ -38,6 +38,7 @@
 <div class="box-footer">
   {% if is_simple and not transaction.is_system %}
   <a href="{% url 'transaction_update' transaction.id %}" class="btn btn-warning">{% trans 'Edit' %}</a>
+  <a href="{% url 'transaction_duplicate' transaction.id %}" class="btn btn-default">{% trans 'Duplicate' %}</a>
   {% endif %}
   {% if not transaction.is_system %}
   <a href="{% url 'split_update' transaction.id %}" class="btn btn-default">{% trans 'Edit as Split transaction' %}</a>

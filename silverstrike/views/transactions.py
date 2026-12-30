@@ -1,8 +1,14 @@
+from datetime import date
+from urllib.parse import urlencode
+
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import HttpResponseRedirect
-from django.shortcuts import redirect
-from django.urls import reverse_lazy
+from django.http import Http404, HttpResponseRedirect
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse, reverse_lazy
+from django.utils.translation import gettext as _
 from django.views import generic
 
 from silverstrike.forms import DepositForm, TransactionFormSet, TransferForm, WithdrawForm
@@ -26,6 +32,15 @@ def get_simple_pair(splits):
 
 def get_simple_pair_of(transaction):
     return get_simple_pair(transaction.splits.select_related('account', 'opposing_account', 'category'))
+
+
+def get_shown_category_and_date(pair):
+    """
+    The splits may have different categories and dates. Lists and reports use the split of the
+    personal account, and the negative one of a transfer.
+    """
+    used, mirrored = pair if pair[0].account.is_personal else reversed(pair)
+    return used.category or mirrored.category, used.date
 
 
 class TransactionDetailView(LoginRequiredMixin, generic.DetailView):
@@ -84,9 +99,15 @@ class TransactionIndex(LoginRequiredMixin, generic.ListView):
 class TransactionCreate(LoginRequiredMixin, generic.edit.CreateView):
     model = Transaction
     template_name = 'silverstrike/transaction_edit.html'
+    # what "Save and add another" passes on to the next form
+    kept_fields = {
+        'transfer': ('date', 'src', 'dst'),
+        'withdraw': ('date', 'src'),
+        'deposit': ('date', 'dst'),
+    }
 
     def dispatch(self, request, *args, **kwargs):
-        self.type = kwargs.pop('type')
+        self.type = kwargs.pop('type', None)
         return super(TransactionCreate, self).dispatch(request, *args, **kwargs)
 
     def get_form_class(self):
@@ -97,11 +118,69 @@ class TransactionCreate(LoginRequiredMixin, generic.edit.CreateView):
         else:
             return DepositForm
 
+    def get_initial(self):
+        initial = super().get_initial()
+        fields = self.get_form_class().base_fields
+        for name in self.kept_fields[self.type]:
+            try:
+                value = fields[name].clean(self.request.GET.get(name))
+            except ValidationError:
+                # missing, invalid or not selectable, the form shows its default
+                continue
+            initial[name] = value
+        return initial
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if 'add_another' not in self.request.POST:
+            return response
+        messages.success(self.request, _('Transaction "%(title)s" saved.') % {'title': self.object.title})
+        kept = {'date': self.object.date, 'src': self.object.src_id, 'dst': self.object.dst_id}
+        return HttpResponseRedirect('{}?{}'.format(
+            reverse(self.type + '_new'),
+            urlencode({name: kept[name] for name in self.kept_fields[self.type]})))
+
     def get_context_data(self, **kwargs):
         context = super(TransactionCreate, self).get_context_data(**kwargs)
         context['menu'] = 'transactions'
         context['submenu'] = self.type
+        context['can_add_another'] = True
         return context
+
+
+class TransactionDuplicateView(TransactionCreate):
+    """A create form that is filled with the values of an existing transaction"""
+    types = {
+        Transaction.TRANSFER: 'transfer',
+        Transaction.WITHDRAW: 'withdraw',
+        Transaction.DEPOSIT: 'deposit',
+    }
+
+    def get_form(self, form_class=None):
+        self.original = get_object_or_404(
+            Transaction, pk=self.kwargs['pk'], transaction_type__in=self.types)
+        self.pair = get_simple_pair_of(self.original)
+        if self.pair is None:
+            raise Http404
+        self.type = self.types[self.original.transaction_type]
+        self.category = get_shown_category_and_date(self.pair)[0]
+        form = super().get_form(form_class)
+        form.offer_category(self.category)
+        return form
+
+    def get_initial(self):
+        negative, positive = self.pair
+        # The foreign account is a text field, which shows the name of the account. An inactive
+        # personal account is not a choice, so none is selected and the user has to pick one.
+        return {
+            'title': self.original.title,
+            'src': negative.account,
+            'dst': positive.account,
+            'amount': positive.amount,
+            'date': date.today(),
+            'category': self.category,
+            'notes': self.original.notes,
+        }
 
 
 class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
@@ -119,12 +198,8 @@ class TransactionUpdateView(LoginRequiredMixin, generic.edit.UpdateView):
         pair = get_simple_pair_of(self.object)
         if pair is None:
             return redirect('split_update', pk=self.object.pk)
-        negative, self.transaction = pair
-        # The splits may have different categories and dates. Lists and reports use the split of the
-        # personal account, and the negative one of a transfer.
-        used, mirrored = pair if negative.account.is_personal else reversed(pair)
-        self.category = used.category or mirrored.category
-        self.value_date = used.date
+        self.transaction = pair[1]
+        self.category, self.value_date = get_shown_category_and_date(pair)
 
     def get_initial(self):
         initial = super().get_initial()

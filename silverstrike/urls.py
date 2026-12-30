@@ -34,6 +34,8 @@ urlpatterns = [
          transaction_views.TransactionDetailView.as_view(), name='transaction_detail'),
     path('transactions/<int:pk>/update/',
          transaction_views.TransactionUpdateView.as_view(), name='transaction_update'),
+    path('transactions/<int:pk>/duplicate/',
+         transaction_views.TransactionDuplicateView.as_view(), name='transaction_duplicate'),
     path('transactions/<int:pk>/split/',
          transaction_views.SplitUpdate.as_view(), name='split_update'),
     path('transactions/<int:pk>/delete/',

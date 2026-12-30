@@ -106,6 +106,10 @@
         </div>
       </div>
       <button type="submit" class="btn btn-primary col-md-offset-2">{% if object %}{% trans 'Update' %}{% else %}{% trans 'Create' %}{% endif %}</button>
+      {% if can_add_another %}
+      {# has to be after the other button, pressing Enter uses the first one #}
+      <button type="submit" name="add_another" value="1" class="btn btn-default">{% trans 'Save and add another' %}</button>
+      {% endif %}
     </form>
 </div>
 </div>
